@@ -1,129 +1,197 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../models/job.dart';
+import 'job_status_badge.dart';
 
-class JobCard extends StatelessWidget {
+class JobCard extends StatefulWidget {
   final Job job;
 
   const JobCard({super.key, required this.job});
 
   @override
+  State<JobCard> createState() => _JobCardState();
+}
+
+class _JobCardState extends State<JobCard> {
+  // Only used for the hover lift effect on web/desktop.
+  // No business logic here — purely a visual state flag.
+  bool _isHovered = false;
+  bool _isSaved = false; // visual-only bookmark toggle, like the filter chips
+
+  @override
   Widget build(BuildContext context) {
-    // Status colours: amber = open (energetic, "act now"),
-    // muted grey = closed (deliberately quiet, not alarming red).
-    final statusColor = job.canApply
-        ? const Color(0xFFF59E0B)
-        : const Color(0xFF9CA3AF);
-    final statusBg = job.canApply
-        ? const Color(0xFFFEF3C7)
-        : const Color(0xFFF3F4F6);
-    final statusText = job.canApply
-        ? const Color(0xFF92400E)
-        : const Color(0xFF4B5563);
+    final job = widget.job;
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
 
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Signature element: a coloured accent rail that reads the
-            // job's status before you even read a single word.
-            Container(
-              width: 5,
-              color: job.canApply
-                  ? const Color(0xFF4338CA)
-                  : const Color(0xFFD1D5DB),
-            ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            job.title,
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: statusBg,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            job.canApply ? 'Open' : 'Closed',
-                            style: GoogleFonts.inter(
-                              color: statusText,
-                              fontWeight: FontWeight.w600,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-
-                    _IconRow(
-                      icon: Icons.business_rounded,
-                      text: '${job.company} · ${job.location}',
-                    ),
-                    const SizedBox(height: 4),
-                    _IconRow(
-                      icon: Icons.payments_rounded,
-                      text: job.displaySalary,
-                      bold: true,
-                    ),
-                    const SizedBox(height: 4),
-                    _IconRow(
-                      icon: Icons.work_outline_rounded,
-                      text: job.employmentType,
-                    ),
-
-                    // collection-if: only added to the tree when present.
-                    if (job.closingDate != null) ...[
-                      const SizedBox(height: 4),
-                      _IconRow(
-                        icon: Icons.event_rounded,
-                        text:
-                            'Closes ${job.closingDate!.day}/${job.closingDate!.month}/${job.closingDate!.year}',
-                        muted: true,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+    return MouseRegion(
+      onEnter: (_) => setState(() => _isHovered = true),
+      onExit: (_) => setState(() => _isHovered = false),
+      cursor: SystemMouseCursors.click,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        curve: Curves.easeOut,
+        margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        // Slight upward lift on hover — purely cosmetic transform.
+        transform: Matrix4.translationValues(0, _isHovered ? -2 : 0, 0),
+        decoration: BoxDecoration(
+          color: colorScheme.surface,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [
+            BoxShadow(
+              color: colorScheme.shadow.withOpacity(_isHovered ? 0.12 : 0.05),
+              blurRadius: _isHovered ? 20 : 12,
+              offset: Offset(0, _isHovered ? 8 : 4),
             ),
           ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            // Gives touch devices a proper ripple; harmless no-op tap target.
+            onTap: () {},
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    width: 5,
+                    color: job.canApply
+                        ? colorScheme.primary
+                        : colorScheme.outlineVariant,
+                  ),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  job.title,
+                                  style: textTheme.titleMedium,
+                                ),
+                              ),
+                              JobStatusBadge(isOpen: job.canApply),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+
+                          _IconRow(
+                            icon: Icons.business_rounded,
+                            text: '${job.company} · ${job.location}',
+                          ),
+                          const SizedBox(height: 5),
+                          _IconRow(
+                            icon: Icons.payments_rounded,
+                            text: job.displaySalary,
+                            bold: true,
+                          ),
+                          const SizedBox(height: 5),
+                          _IconRow(
+                            icon: Icons.work_outline_rounded,
+                            text: job.employmentType,
+                          ),
+
+                          if (job.closingDate != null) ...[
+                            const SizedBox(height: 5),
+                            _IconRow(
+                              icon: Icons.event_rounded,
+                              text:
+                                  'Closes ${job.closingDate!.day}/${job.closingDate!.month}/${job.closingDate!.year}',
+                              muted: true,
+                            ),
+                          ],
+
+                          const SizedBox(height: 14),
+                          Divider(
+                            height: 1,
+                            color: colorScheme.outlineVariant.withOpacity(0.5),
+                          ),
+                          const SizedBox(height: 12),
+
+                          // --- Action row: modern card footer ---
+                          Row(
+                            children: [
+                              if (job.canApply) ...[
+                                Expanded(
+                                  child: FilledButton(
+                                    onPressed: () {},
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: colorScheme.primary,
+                                      foregroundColor: colorScheme.onPrimary,
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 10,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                    ),
+                                    child: const Text('Apply Now'),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                _SaveIconButton(
+                                  isSaved: _isSaved,
+                                  onTap: () =>
+                                      setState(() => _isSaved = !_isSaved),
+                                ),
+                              ] else
+                                Expanded(
+                                  child: Text(
+                                    'Applications closed',
+                                    style: textTheme.bodySmall?.copyWith(
+                                      color: colorScheme.onSurfaceVariant,
+                                      fontStyle: FontStyle.italic,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
-// Small helper widget: icon + text row, reused for each detail line.
-// Kept private to this file (the underscore) since it's only ever
-// used inside JobCard.
+// Small circular outline button for the bookmark/save action.
+class _SaveIconButton extends StatelessWidget {
+  final bool isSaved;
+  final VoidCallback onTap;
+
+  const _SaveIconButton({required this.isSaved, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return OutlinedButton(
+      onPressed: onTap,
+      style: OutlinedButton.styleFrom(
+        shape: const CircleBorder(),
+        padding: const EdgeInsets.all(10),
+        side: BorderSide(color: colorScheme.outlineVariant),
+        foregroundColor: colorScheme.primary,
+      ),
+      child: Icon(
+        isSaved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+        size: 18,
+      ),
+    );
+  }
+}
+
 class _IconRow extends StatelessWidget {
   final IconData icon;
   final String text;
@@ -139,16 +207,19 @@ class _IconRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final baseStyle = bold ? textTheme.bodyMedium : textTheme.bodySmall;
+
     return Row(
       children: [
-        Icon(icon, size: 15, color: const Color(0xFF6B7280)),
+        Icon(icon, size: 15, color: colorScheme.onSurfaceVariant),
         const SizedBox(width: 6),
         Text(
           text,
-          style: GoogleFonts.inter(
-            fontSize: 13.5,
+          style: baseStyle?.copyWith(
             fontWeight: bold ? FontWeight.w600 : FontWeight.w400,
-            color: muted ? const Color(0xFF9CA3AF) : const Color(0xFF374151),
+            color: muted ? colorScheme.onSurfaceVariant : colorScheme.onSurface,
           ),
         ),
       ],
