@@ -72,6 +72,8 @@ class _JobCardState extends State<JobCard> {
                               Expanded(
                                 child: Text(
                                   job.title,
+                                  overflow: TextOverflow.ellipsis,
+                                  maxLines: 1,
                                   style: textTheme.titleMedium,
                                 ),
                               ),
@@ -143,6 +145,8 @@ class _JobCardState extends State<JobCard> {
                                 Expanded(
                                   child: Text(
                                     'Applications closed',
+                                    overflow: TextOverflow.ellipsis,
+                                    maxLines: 1,
                                     style: textTheme.bodySmall?.copyWith(
                                       color: colorScheme.onSurfaceVariant,
                                       fontStyle: FontStyle.italic,
@@ -215,11 +219,21 @@ class _IconRow extends StatelessWidget {
       children: [
         Icon(icon, size: 15, color: colorScheme.onSurfaceVariant),
         const SizedBox(width: 6),
-        Text(
-          text,
-          style: baseStyle?.copyWith(
-            fontWeight: bold ? FontWeight.w600 : FontWeight.w400,
-            color: muted ? colorScheme.onSurfaceVariant : colorScheme.onSurface,
+        // Expanded + ellipsis is the actual fix: the text now takes
+        // whatever space is left in the row instead of its natural
+        // width, and truncates instead of overflowing when it's still
+        // too long (e.g. in the 319px-wide grid cells).
+        Expanded(
+          child: Text(
+            text,
+            overflow: TextOverflow.ellipsis,
+            maxLines: 1,
+            style: baseStyle?.copyWith(
+              fontWeight: bold ? FontWeight.w600 : FontWeight.w400,
+              color: muted
+                  ? colorScheme.onSurfaceVariant
+                  : colorScheme.onSurface,
+            ),
           ),
         ),
       ],
