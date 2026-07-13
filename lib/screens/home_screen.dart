@@ -1,65 +1,27 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/job.dart';
 import '../widgets/job_card.dart';
+import '../providers/job_providers.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
-
-  static final List<Job> _jobs = [
-    Job(
-      title: 'Flutter Developer',
-      company: 'CareerHub',
-      location: 'Johannesburg',
-      salary: 'R30 000 – R45 000 per month',
-      employmentType: 'Full-time',
-      isOpen: true,
-      closingDate: DateTime(2026, 8, 1),
-      description: 'Build and maintain our Flutter app.',
-    ),
-    const Job(
-      title: 'Backend Engineer',
-      company: 'DataWorks',
-      location: 'Cape Town',
-      employmentType: 'Contract',
-      isOpen: true,
-      description: 'Work on our payments API.',
-    ),
-    Job.closed(
-      title: 'UX Designer',
-      company: 'PixelCraft',
-      location: 'Pretoria',
-      salary: 'R20 000 – R35 000 per month',
-      employmentType: 'Full-time',
-      description: 'Design flows for our mobile app.',
-    ),
-    Job.remote(
-      title: 'DevOps Engineer',
-      company: 'CloudNine',
-      employmentType: 'Full-time',
-      isOpen: true,
-      description: 'Manage our CI/CD pipelines.',
-    ),
-  ];
 
   static const List<String> _filters = ['All', 'Remote', 'Full-time'];
 
-  // Shared between ListView.builder and GridView.builder so neither
-  // layout duplicates the itemBuilder logic. Both call this exact
-  // same method — only the surrounding scroll widget differs.
-  Widget _buildCard(BuildContext context, int index) {
-    return JobCard(job: _jobs[index]);
+  Widget _buildCard(BuildContext context, List<Job> jobs, int index) {
+    return JobCard(job: jobs[index]);
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final filteredAsync = ref.watch(filteredJobsProvider);
+    final selectedFilter = ref.watch(selectedFilterProvider);
+
     return Scaffold(
       appBar: AppBar(title: const Text('CareerHub'), centerTitle: false),
       body: Column(
         children: [
-          // Filter chip row — stays outside the LayoutBuilder entirely,
-          // per the assignment: it must remain pinned above BOTH layouts.
-          // --- The filter chip row ---
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             child: SingleChildScrollView(
@@ -71,7 +33,11 @@ class HomeScreen extends StatelessWidget {
                         padding: const EdgeInsets.only(right: 10),
                         child: _FilterChip(
                           label: label,
-                          selected: label == 'All',
+                          selected: label == selectedFilter,
+                          onSelected: () {
+                            ref.read(selectedFilterProvider.notifier).state =
+                                label;
+                          },
                         ),
                       ),
                     )
@@ -80,39 +46,71 @@ class HomeScreen extends StatelessWidget {
             ),
           ),
 
-          // LayoutBuilder wraps ONLY the scrollable content, as required.
-          // It fires every time its available constraints change —
-          // including on device rotation — and rebuilds using whichever
-          // branch matches the current width.
           Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final isWide = constraints.maxWidth >= 600;
+            child: filteredAsync.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
 
-                if (isWide) {
-                  // >= 600px: two-column grid.
-                  return GridView.builder(
-                    padding: const EdgeInsets.all(8),
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
-                          // From Q2: derived from a ~183px cell width and a
-                          // ~166px worst-case card height at this breakpoint.
-                          childAspectRatio: 1.1,
-                          crossAxisSpacing: 8,
-                          mainAxisSpacing: 8,
-                        ),
-                    itemCount: _jobs.length,
-                    itemBuilder: _buildCard,
-                  );
-                } else {
-                  // < 600px: single-column list (unchanged from Part 2).
-                  return ListView.builder(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    itemCount: _jobs.length,
-                    itemBuilder: _buildCard,
+              error: (error, stackTrace) => Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.error_outline_rounded,
+                        size: 48,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Couldn\'t load jobs. Please try again.',
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton(
+                        onPressed: () => ref.invalidate(jobsProvider),
+                        child: const Text('Retry'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              data: (jobs) {
+                if (jobs.isEmpty) {
+                  return const Center(
+                    child: Text('No jobs match this filter.'),
                   );
                 }
+
+                return LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isWide = constraints.maxWidth >= 600;
+
+                    if (isWide) {
+                      return GridView.builder(
+                        padding: const EdgeInsets.all(8),
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 2,
+                              childAspectRatio: 1.1,
+                              crossAxisSpacing: 8,
+                              mainAxisSpacing: 8,
+                            ),
+                        itemCount: jobs.length,
+                        itemBuilder: (context, index) =>
+                            _buildCard(context, jobs, index),
+                      );
+                    } else {
+                      return ListView.builder(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        itemCount: jobs.length,
+                        itemBuilder: (context, index) =>
+                            _buildCard(context, jobs, index),
+                      );
+                    }
+                  },
+                );
               },
             ),
           ),
@@ -122,13 +120,16 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
-// A cleaner, more modern pill than the default ChoiceChip —
-// generous padding so text never clips, clearer selected state.
 class _FilterChip extends StatelessWidget {
   final String label;
   final bool selected;
+  final VoidCallback onSelected;
 
-  const _FilterChip({required this.label, required this.selected});
+  const _FilterChip({
+    required this.label,
+    required this.selected,
+    required this.onSelected,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -140,7 +141,7 @@ class _FilterChip extends StatelessWidget {
       borderRadius: BorderRadius.circular(24),
       child: InkWell(
         borderRadius: BorderRadius.circular(24),
-        onTap: () {}, // visual only for now — filtering is Day 3
+        onTap: onSelected,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           decoration: BoxDecoration(
