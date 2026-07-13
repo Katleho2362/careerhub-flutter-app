@@ -284,3 +284,131 @@ Extracted the "Open/Closed" pill into `lib/widgets/job_status_badge.dart` as `Jo
 - [x] README confirms which criteria are met
 
 ---
+
+# CareerHub — Assignment 1.3: Live State & Reactive Filters
+
+**Date:** 2026-07-12
+
+---
+
+## Part 1 — Written Decisions
+
+### Question 1 — ref.watch versus ref.read
+
+`ref.watch(provider)` does two things at once: it reads the provider's current
+value, and it subscribes the calling widget to every future change in that
+value. `ref.read(provider)` only does the first thing — it reads the value
+one time, right now, with no subscription attached.
+
+`build()` is the function whose entire job is to turn state into UI, and it
+gets re-invoked by the framework whenever a widget needs to redraw. If a
+provider's value changes but nothing told Flutter to rebuild this widget, the
+new value simply never reaches the screen — so `build()` needs `watch`
+specifically because `watch` is what wires "provider changed" to "widget
+rebuilds." `ref.read` inside `build()` would fetch the correct value the
+first time, but the subscription would never exist, so later changes are
+invisible to this widget.
+
+`onSelected` is a callback, not a render function — it runs once per tap,
+performs a single action (update the provider), and returns. It has no
+ongoing "build" to attach a subscription to, so a `watch` call there would
+either throw or silently register a subscription that gets torn down and
+re-created on every rebuild for no benefit. `read` is correct here because
+the callback doesn't need to react to future changes — it needs to fire an
+update and be done.
+
+**What the user observes if this is reversed:**
+- `read` in `build()`: tapping a filter chip appears to do nothing. The
+  provider's value updates internally, but the screen is frozen on
+  whatever it rendered on the first frame — this is the exact "looks
+  interactive, does nothing" bug from Assignment 1.2, reintroduced through
+  the provider layer instead of the missing callback.
+- `watch` in `onSelected`: at best, wasted subscription churn on every
+  rebuild; at worst, a Riverpod runtime error, because `watch` assumes it's
+  being called during a widget's build phase and there isn't one here.
+
+---
+
+### Question 2 — Choosing the right provider for each piece of state
+
+| Data | Provider type | Justification |
+|---|---|---|
+| Full list of jobs (async, simulated delay) | `FutureProvider<List<Job>>` | This is a one-shot asynchronous read that produces a single `List<Job>` result and naturally exposes `AsyncValue` (loading/data/error) for free — exactly the three UI states this assignment requires. |
+| Selected filter label | `StateProvider<String>` | It's a single small piece of UI state that gets wholesale-replaced on each tap, with no derivation or async work involved — `StateProvider` is built exactly for "hold one value, let something set it directly." |
+| Filtered list (derived) | `Provider<AsyncValue<List<Job>>>` | This value is never set directly by anyone — it only ever exists as a pure function of the other two providers. A plain `Provider` recomputes it automatically whenever either dependency changes, which is what "derived" means. |
+
+**The manual-sync bug:** storing the filtered list in its own
+`StateProvider<List<Job>>` and updating it by hand introduces a **stale
+derived state bug** (a state-synchronization bug) — a copy of data that can
+silently drift out of sync with its source because updating it is now a
+manual step someone has to remember, rather than an automatic consequence of
+the source changing.
+
+**Concrete CareerHub scenario:** the user taps "Full-time," which updates
+the manually-synced filtered list correctly. Then they hit the retry button
+after a simulated network failure, and the jobs list reloads with a new
+job added server-side. If the developer forgot to also re-run the filter
+logic on this reload path (easy to forget — it's a second place, not the one
+place), the screen keeps showing the *old* filtered list, now silently
+missing the new job, with nothing about the UI indicating anything is wrong.
+
+---
+
+### Question 3 — AsyncValue and your UI contract
+
+- **Loading:** show a centered spinner — the user should always get instant
+  confirmation that something is happening rather than facing a blank
+  screen and wondering if the app is frozen.
+- **Error:** show an icon, a short human-readable message, and a retry
+  button — the user should never see a raw exception or stack trace, and
+  should always have an obvious way to try again without restarting the app.
+- **Data:** hand the resolved list to the existing layout logic — once data
+  exists, get out of the way and let the UI the user is used to (grid/list)
+  render normally.
+
+**The fourth condition:** within the data case, the widget must check
+whether the *filtered* list is empty — not just whether the raw jobs list
+loaded successfully. If this check is skipped, a filter with no matches (or
+a first-load timing issue) renders a blank body with zero cards and zero
+explanation, which reads to the user as a bug rather than "no results."
+The fix is a simple `if (jobs.isEmpty)` branch inside the `data` callback
+that renders a short "No jobs match this filter" message instead of an
+empty list view.
+
+---
+
+### Question 4 — What your test is about to break and why
+
+**Failure mode 1 — architecture change to ConsumerWidget.**
+`HomeScreen` now reads from Riverpod providers, which only exist inside a
+`ProviderScope`. The existing test pumps `CareerHubApp` (or `HomeScreen`)
+directly with no `ProviderScope` ancestor, so any `ref.watch`/`ref.read`
+call inside `build()` will throw at pump time because there's no provider
+container to resolve against.
+**Fix:** wrap the pumped widget in `ProviderScope(child: ...)` in the test.
+
+**Failure mode 2 — async loading.**
+The job list is no longer available synchronously on the first frame — it's
+behind a `Future.delayed` inside `jobsProvider`. The existing test asserts
+job card text immediately after `pumpWidget`, but at that point the provider
+is still in its loading state, so the cards don't exist yet and the
+assertions fail.
+**Fix:** after `pumpWidget`, call `await tester.pump(const Duration(...))`
+with a duration at least as long as the simulated delay (or
+`pumpAndSettle()`) before asserting on card content, so Flutter's fake-async
+clock actually advances past the `Future.delayed` and the provider resolves
+to its data state.
+
+---
+
+## Part 2 checklist notes
+- `flutter_riverpod` added to `pubspec.yaml`
+- `ProviderScope` wraps `runApp` in `main.dart`
+- Job data lives in `lib/providers/job_providers.dart`, not on `HomeScreen`
+- Filter labels `Remote` and `Full-time` each match at least one job
+  (`DevOps Engineer` → Remote; `Flutter Developer`, `UX Designer`,
+  `DevOps Engineer` → Full-time)
+
+
+
+
