@@ -1,27 +1,33 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/job.dart';
+import '../providers/job_providers.dart';
 import 'job_status_badge.dart';
 
-class JobCard extends StatefulWidget {
+class JobCard extends ConsumerStatefulWidget {
   final Job job;
+  final VoidCallback? onTap;
 
-  const JobCard({super.key, required this.job});
+  const JobCard({super.key, required this.job, this.onTap});
 
   @override
-  State<JobCard> createState() => _JobCardState();
+  ConsumerState<JobCard> createState() => _JobCardState();
 }
 
-class _JobCardState extends State<JobCard> {
+class _JobCardState extends ConsumerState<JobCard> {
   // Only used for the hover lift effect on web/desktop.
-  // No business logic here — purely a visual state flag.
   bool _isHovered = false;
-  bool _isSaved = false; // visual-only bookmark toggle, like the filter chips
 
   @override
   Widget build(BuildContext context) {
     final job = widget.job;
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+
+    // watch: this card must rebuild if its saved status changes from
+    // anywhere — including being unsaved from the Saved tab itself.
+    final savedIds = ref.watch(savedJobIdsProvider);
+    final isSaved = savedIds.contains(job.id);
 
     return MouseRegion(
       onEnter: (_) => setState(() => _isHovered = true),
@@ -31,7 +37,6 @@ class _JobCardState extends State<JobCard> {
         duration: const Duration(milliseconds: 150),
         curve: Curves.easeOut,
         margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        // Slight upward lift on hover — purely cosmetic transform.
         transform: Matrix4.translationValues(0, _isHovered ? -2 : 0, 0),
         decoration: BoxDecoration(
           color: colorScheme.surface,
@@ -48,8 +53,7 @@ class _JobCardState extends State<JobCard> {
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            // Gives touch devices a proper ripple; harmless no-op tap target.
-            onTap: () {},
+            onTap: widget.onTap,
             child: IntrinsicHeight(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -115,7 +119,6 @@ class _JobCardState extends State<JobCard> {
                           ),
                           const SizedBox(height: 12),
 
-                          // --- Action row: modern card footer ---
                           Row(
                             children: [
                               if (job.canApply) ...[
@@ -137,9 +140,24 @@ class _JobCardState extends State<JobCard> {
                                 ),
                                 const SizedBox(width: 8),
                                 _SaveIconButton(
-                                  isSaved: _isSaved,
-                                  onTap: () =>
-                                      setState(() => _isSaved = !_isSaved),
+                                  isSaved: isSaved,
+                                  onTap: () {
+                                    // read: one-shot action inside a
+                                    // callback — see Assignment 1.3, Q1.
+                                    final current = ref.read(
+                                      savedJobIdsProvider,
+                                    );
+                                    final updated = Set<int>.from(current);
+                                    if (isSaved) {
+                                      updated.remove(job.id);
+                                    } else {
+                                      updated.add(job.id);
+                                    }
+                                    ref
+                                            .read(savedJobIdsProvider.notifier)
+                                            .state =
+                                        updated;
+                                  },
                                 ),
                               ] else
                                 Expanded(
@@ -169,7 +187,6 @@ class _JobCardState extends State<JobCard> {
   }
 }
 
-// Small circular outline button for the bookmark/save action.
 class _SaveIconButton extends StatelessWidget {
   final bool isSaved;
   final VoidCallback onTap;
@@ -219,10 +236,6 @@ class _IconRow extends StatelessWidget {
       children: [
         Icon(icon, size: 15, color: colorScheme.onSurfaceVariant),
         const SizedBox(width: 6),
-        // Expanded + ellipsis is the actual fix: the text now takes
-        // whatever space is left in the row instead of its natural
-        // width, and truncates instead of overflowing when it's still
-        // too long (e.g. in the 319px-wide grid cells).
         Expanded(
           child: Text(
             text,

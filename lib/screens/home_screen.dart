@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/job.dart';
 import '../widgets/job_card.dart';
 import '../providers/job_providers.dart';
+import 'package:go_router/go_router.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -10,7 +11,12 @@ class HomeScreen extends ConsumerWidget {
   static const List<String> _filters = ['All', 'Remote', 'Full-time'];
 
   Widget _buildCard(BuildContext context, List<Job> jobs, int index) {
-    return JobCard(job: jobs[index]);
+    final job = jobs[index];
+    return JobCard(
+      job: job,
+      onTap: () =>
+          context.push('/jobs/${job.id}'), // navigates by ID, never index
+    );
   }
 
   @override

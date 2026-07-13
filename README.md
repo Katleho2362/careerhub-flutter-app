@@ -409,6 +409,154 @@ to its data state.
   (`DevOps Engineer` → Remote; `Flutter Developer`, `UX Designer`,
   `DevOps Engineer` → Full-time)
 
+-----
 
+# CareerHub — Assignment 1.4: Deep Navigation & Route Architecture
+
+**Date:** 2026-07-13
+
+---
+
+## Part 1 — Written Decisions
+
+### Question 1 — Route tree
+StatefulShellRoute.indexedStack
+├── Branch 0 — Jobs tab
+│   └── /jobs              → HomeScreen (jobs list)        [inside shell]
+│       └── /jobs/:id      → JobDetailScreen                [inside shell]
+├── Branch 1 — Saved tab
+│   └── /saved             → SavedScreen                    [inside shell]
+
+**Is the job detail screen inside or outside the shell?**
+Inside — the NavigationBar stays visible. The App Store keeps its bottom
+tab bar visible when you open an individual app's detail page; you're still
+"browsing," not entering a separate flow like checkout. CareerHub's job
+detail screen is the same kind of browsing action, not a modal task, so
+hiding navigation there would remove a wayfinding cue the user doesn't
+expect to lose mid-browse.
+
+**Initial URL:** `/jobs` — the app opens directly on the Jobs tab root.
+
+**URL when reading the third job's detail:** `/jobs/3` (assuming that job's
+`id` is `3`). The URL encodes the job's identity, not its position, so this
+is stable regardless of which filter was active when the user navigated in.
+
+**Back button from the detail screen:** pops back to `/jobs`, staying on the
+Jobs branch, NavigationBar still visible throughout.
+
+**Back button after opening `/jobs/3` directly via a notification:** because
+`/jobs/:id` is nested as a *child route* of `/jobs` in the tree (not a
+sibling), GoRouter builds that branch's navigator stack as
+`[/jobs, /jobs/3]` even on a cold, direct deep link. Pressing back lands the
+user on the jobs list, not outside the app or on some undefined screen — the
+route tree supports this by construction, with no extra code required.
+
+---
+
+### Question 2 — context.go vs context.push
+
+| Action | Method | Why (in terms of what the user expects "back" to do) |
+|---|---|---|
+| a) Tap a job card → detail slides in | `context.push` | The user is drilling into detail; back should return them to exactly the list state they left, not somewhere else |
+| b) Tap the "Saved" tab | `goBranch` (shell's equivalent — switches branch without adding a stack entry) | Tabs are parallel destinations, not a forward step in a flow; back shouldn't unwind across tabs |
+| c) "Log Out" button | `context.go('/login')` | Logging out replaces the entire navigation state; back must never be able to return into now-invalid authenticated screens |
+| d) "Browse Similar Roles" on the detail screen | `context.go('/jobs?filter=...')` | See below |
+
+**The wrong choice for (d) is `context.push`.** If "Browse Similar Roles" pushes
+a new jobs-list screen on top of the current detail screen every time it's
+tapped, each tap adds another list screen to the stack. A user who taps a
+job → browses similar → taps another job → browses similar again ends up
+several screens deep, and pressing back doesn't return them to where they
+expect — it unwinds through a pile of duplicate list screens one at a time
+instead of just going back one meaningful step. `go` replaces the current
+location on that branch instead, keeping the stack from growing unbounded.
+
+---
+
+### Question 3 — Why IDs in URLs, not objects or indices
+
+**Scenario 1 — filter collision.** Under the "All" filter, index `2` in the
+list might be *UX Designer*. Switch to the "Full-time" chip, and index `2`
+in the *filtered* list is now a different job — filtering changes both
+which jobs are included and their order. A URL built from index alone can't
+disambiguate between these without also encoding which filter was active
+at the time, which defeats the entire purpose of having a stable URL.
+
+**Scenario 2 — data reload.** After a retry or a server-side refresh, the
+underlying job list can be reordered or have entries added or removed.
+Index `2` that pointed to one job before the reload can silently point to a
+completely different job afterward — nobody edited anything on screen, the
+data underneath the index just shifted.
+
+**Push notification paragraph.** For a position-based URL to work correctly,
+the app would need the exact same filter selected, the exact same sort
+order, and the exact same underlying job list (no additions, removals, or
+reorders) at the moment the notification is tapped as existed when that
+index was originally generated — and the app would need all of that state
+already loaded before routing, with nothing changing in between. None of
+this can be guaranteed in practice: the notification is generated
+server-side with no visibility into the client's current UI state, the app
+may be launched cold (defaulting to "All" and a fresh network load), and
+arbitrary time passes between when the notification is created and when
+it's tapped, during which the list can easily change shape. A stable `id`
+is the only thing that survives all of that.
+
+---
+
+### Question 4 — What the test is about to break and why
+
+**Structural change.** Switching from `MaterialApp` (with a `home:` widget)
+to `MaterialApp.router` hands control of the root `Navigator` to GoRouter's
+`RouterDelegate` instead of building it directly from a single hardcoded
+widget. The test engine now resolves the widget tree through that
+delegate's route-matching/build cycle rather than a synchronous
+constructor call — so the tree immediately after `pumpWidget` may not yet
+fully reflect the router's resolved initial route without an additional
+`pump()`.
+
+**initialLocation behaviour.** With `initialLocation: '/jobs'`, the router
+lands on the Jobs branch root, which renders `HomeScreen` — exactly what the
+existing test assertions already expect. No test restructuring is needed
+for *which* screen appears first, but an extra `await tester.pump()`
+immediately after `pumpWidget` is good practice, to let the router's
+initial route resolution settle before any assertions run. This is in
+addition to, not instead of, the existing fix from Assignment 1.3 for
+advancing fake time past the simulated network delay.
+
+---
+
+## Part 2 — Router architecture notes
+- `go_router` added via `flutter pub add go_router`
+- `id` field added to `Job`; all four jobs in `jobsProvider` have unique
+  integer IDs (`1`–`4`)
+- `GoRouter` configured with `StatefulShellRoute.indexedStack`, initial
+  location `/jobs`
+- `/jobs/:id` nested inside the Jobs branch, not a top-level sibling route —
+  this is what makes back-navigation from a direct deep link behave
+  correctly (see Question 1)
+- `ScaffoldWithNavBar` reads `navigationShell.currentIndex` for the selected
+  tab — never local widget state
+- Tapping the already-active tab calls `goBranch` with
+  `initialLocation: true`, resetting that branch's stack to its root
+
+## Part 3 — Screens and navigation notes
+- `JobDetailScreen` watches the **raw** `jobsProvider`, not
+  `filteredJobsProvider` — commented in code. A job reached by ID (direct
+  link, notification, or simply returning after the filter has since
+  changed) must resolve correctly regardless of whatever filter happens to
+  be active at that moment
+- Invalid/unmatched job IDs render a "This job could not be found" message
+  instead of crashing
+- Job cards navigate via `context.push('/jobs/${job.id}')` — never list index
+- `main.dart` uses `MaterialApp.router`; `home:` removed entirely
+
+## Screenshots
+*(Add these before submitting)*
+- [ ] Loading state — spinner visible before data loads
+- [ ] Detail screen — one job's full details rendered
+- [ ] Filter preserved — filter active → card tapped → back pressed → filter
+      still selected
+- [ ] Tab state sequence (3 shots) — on detail screen → switch tab → switch
+      back, back button still returns to the list
 
 

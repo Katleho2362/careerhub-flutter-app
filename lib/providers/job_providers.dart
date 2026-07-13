@@ -1,19 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/job.dart';
 
-/// The full list of jobs, loaded asynchronously.
-///
-/// FutureProvider is the right fit here: this is a one-shot asynchronous
-/// read (simulating a network call) that produces a single List<Job>.
-/// We don't mutate it in place — a "retry" is just re-running the future
-/// via ref.invalidate(jobsProvider), which FutureProvider supports for free.
 final jobsProvider = FutureProvider<List<Job>>((ref) async {
-  // Simulated network delay — long enough to be clearly visible on screen,
-  // per the assignment's "at least one second" requirement.
   await Future.delayed(const Duration(milliseconds: 1500));
 
   return [
     Job(
+      id: 1,
       title: 'Flutter Developer',
       company: 'CareerHub',
       location: 'Johannesburg',
@@ -24,6 +17,7 @@ final jobsProvider = FutureProvider<List<Job>>((ref) async {
       description: 'Build and maintain our Flutter app.',
     ),
     const Job(
+      id: 2,
       title: 'Backend Engineer',
       company: 'DataWorks',
       location: 'Cape Town',
@@ -32,6 +26,7 @@ final jobsProvider = FutureProvider<List<Job>>((ref) async {
       description: 'Work on our payments API.',
     ),
     Job.closed(
+      id: 3,
       title: 'UX Designer',
       company: 'PixelCraft',
       location: 'Pretoria',
@@ -40,6 +35,7 @@ final jobsProvider = FutureProvider<List<Job>>((ref) async {
       description: 'Design flows for our mobile app.',
     ),
     Job.remote(
+      id: 4,
       title: 'DevOps Engineer',
       company: 'CloudNine',
       employmentType: 'Full-time',
@@ -49,35 +45,30 @@ final jobsProvider = FutureProvider<List<Job>>((ref) async {
   ];
 });
 
-/// The label of the currently selected filter chip.
-///
-/// StateProvider is the right fit: a single small piece of UI state that
-/// gets wholesale-replaced on each tap, with no derivation or async work
-/// involved.
 final selectedFilterProvider = StateProvider<String>((ref) => 'All');
 
-/// The filtered list — derived from jobsProvider and selectedFilterProvider.
-///
-/// Provider (not StateProvider) is the right fit: this value is never set
-/// directly by anyone, it only ever exists as a pure function of the other
-/// two providers. Riverpod recomputes it automatically whenever either
-/// dependency changes, so it can never drift out of sync with them —
-/// this is what avoids the manual-sync bug described in Question 2.
+/// The set of job IDs the user has bookmarked. StateProvider is the right
+/// fit: it's a single piece of state that gets wholesale-replaced on each
+/// toggle, and both JobCard (writer) and SavedScreen (reader) need to
+/// share the same source of truth rather than each keeping their own copy.
+final savedJobIdsProvider = StateProvider<Set<int>>((ref) => {});
+
 final filteredJobsProvider = Provider<AsyncValue<List<Job>>>((ref) {
   final jobsAsync = ref.watch(jobsProvider);
   final filter = ref.watch(selectedFilterProvider);
 
-  // whenData maps over the success case only, and transparently forwards
-  // loading/error states through unchanged — so the widget watching this
-  // provider still gets a proper AsyncValue with all three states intact.
   return jobsAsync.whenData((jobs) {
     if (filter == 'All') return jobs;
 
+    // A specific filter chip ("Remote", "Full-time") implies "jobs I could
+    // actually apply to right now" — closed listings are excluded from
+    // those views and only ever visible under "All".
+    final openJobs = jobs.where((job) => job.isOpen).toList();
+
     if (filter == 'Remote') {
-      return jobs.where((job) => job.location == 'Remote').toList();
+      return openJobs.where((job) => job.location == 'Remote').toList();
     }
 
-    // Matches against the real employmentType field on Job — e.g. 'Full-time'.
-    return jobs.where((job) => job.employmentType == filter).toList();
+    return openJobs.where((job) => job.employmentType == filter).toList();
   });
 });

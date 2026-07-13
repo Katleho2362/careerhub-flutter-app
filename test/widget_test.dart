@@ -6,9 +6,14 @@ import 'package:careerhub_flutter_project/main.dart';
 
 void main() {
   testWidgets(
-    'CareerHub shows loading, then job cards, then reacts to filters',
+    'CareerHub shows loading, then job cards, nav bar, and reacts to filters',
     (WidgetTester tester) async {
       await tester.pumpWidget(const ProviderScope(child: CareerHubApp()));
+
+      // Extra pump: MaterialApp.router resolves its initial route through
+      // GoRouter's delegate rather than a hardcoded `home` widget — this
+      // lets that resolution settle before we assert on the tree.
+      await tester.pump();
 
       // --- Loading state ---
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
@@ -24,9 +29,9 @@ void main() {
       expect(find.text('UX Designer'), findsOneWidget);
       expect(find.text('DevOps Engineer'), findsOneWidget);
 
-      // TODO: replace with your JobCard's real status/fit-type badge text
-      // e.g. expect(find.text('Open'), findsNWidgets(3));
-      //      expect(find.text('Closed'), findsOneWidget);
+      // --- NavigationBar destinations (new in 1.4) ---
+      expect(find.text('Jobs'), findsOneWidget);
+      expect(find.text('Saved'), findsOneWidget);
 
       // --- Filter interaction ---
       await tester.tap(find.text('Remote'));
@@ -35,7 +40,6 @@ void main() {
       expect(find.text('DevOps Engineer'), findsOneWidget);
       expect(find.text('Flutter Developer'), findsNothing);
 
-      // --- Restore full list ---
       await tester.tap(find.text('All'));
       await tester.pump();
 
