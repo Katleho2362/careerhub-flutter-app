@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'screens/home_screen.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'router/app_router.dart'; // WAS: import 'screens/home_screen.dart';
 
 void main() {
-  runApp(
-    const ProviderScope(child: CareerHubApp()),
-  ); // WAS: runApp(const CareerHubApp());
+  runApp(const ProviderScope(child: CareerHubApp()));
 }
 
 class CareerHubApp extends StatelessWidget {
@@ -14,18 +12,15 @@ class CareerHubApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Same seed for both — this is what makes light and dark feel
-    // like the same app, not two different apps. Flutter derives a
-    // full light palette AND a full dark palette from one seed color.
     const seedColor = Color(0xFF4338CA);
-
     final lightScheme = ColorScheme.fromSeed(seedColor: seedColor);
     final darkScheme = ColorScheme.fromSeed(
       seedColor: seedColor,
       brightness: Brightness.dark,
     );
 
-    return MaterialApp(
+    return MaterialApp.router(
+      // WAS: MaterialApp(
       title: 'CareerHub',
       theme: ThemeData(
         useMaterial3: true,
@@ -79,8 +74,8 @@ class CareerHubApp extends StatelessWidget {
           ),
         ),
       ),
-      themeMode: ThemeMode.system, // <-- follows the phone's system setting
-      home: const HomeScreen(),
+      themeMode: ThemeMode.system,
+      routerConfig: appRouter, // WAS: home: const HomeScreen(),
     );
   }
 }
