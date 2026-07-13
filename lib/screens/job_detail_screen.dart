@@ -9,6 +9,7 @@ class JobDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Look at the complete job list, ignoring whatever filter is currently active." This is a deliberate choice — see below
     final jobsAsync = ref.watch(jobsProvider);
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
@@ -44,7 +45,8 @@ class JobDetailScreen extends ConsumerWidget {
             ),
           ),
         ),
-
+        // Search the full list for the one job whose ID matches. If nothing matches (bad link, deleted job, etc.),
+        // show a polite message instead of crashing the app
         data: (jobs) {
           final matches = jobs.where((job) => job.id == jobId);
 
@@ -64,6 +66,8 @@ class JobDetailScreen extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // Print out every important detail about this one job — salary, type, whether it's open,
+                // and its closing date if it has one
                 Text(
                   job.title,
                   style: textTheme.titleLarge?.copyWith(
