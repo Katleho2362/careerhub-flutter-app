@@ -57,6 +57,7 @@ final filteredJobsProvider = Provider<AsyncValue<List<Job>>>((ref) {
   final jobsAsync = ref.watch(jobsProvider);
   final filter = ref.watch(selectedFilterProvider);
 
+  // if no specific filter, just hand back everything
   return jobsAsync.whenData((jobs) {
     if (filter == 'All') return jobs;
 
