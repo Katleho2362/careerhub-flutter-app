@@ -29,9 +29,11 @@ class SavedScreen extends ConsumerWidget {
             ],
           ),
         ),
+        // Go through every job, and keep only the ones whose ID number is in my bookmarked list.
         data: (jobs) {
           final saved = jobs.where((job) => savedIds.contains(job.id)).toList();
 
+          // If nothing's bookmarked, show a friendly message instead of a blank screen
           if (saved.isEmpty) {
             return const Center(child: Text('Jobs you save will appear here.'));
           }
