@@ -3,12 +3,73 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:careerhub_flutter_project/main.dart';
+import 'package:careerhub_flutter_project/models/job.dart';
+import 'package:careerhub_flutter_project/providers/jobs_notifier.dart';
+
+/// Test double for JobsNotifier. Extends the SAME generated base class
+/// the real notifier extends, so Riverpod treats it as a drop-in
+/// replacement. build() returns the same hardcoded jobs the original
+/// FutureProvider used to return, after the same delay, so the
+/// loading-state assertion (pump, then advance 1600ms) still holds.
+class _FakeJobsNotifier extends JobsNotifier {
+  @override
+  Future<List<Job>> build() async {
+    await Future.delayed(const Duration(milliseconds: 1500));
+
+    return [
+      Job(
+        id: '1',
+        title: 'Flutter Developer',
+        company: 'CareerHub',
+        location: 'Johannesburg',
+        salary: 'R30 000 – R45 000 per month',
+        employmentType: 'Full-time',
+        isOpen: true,
+        closingDate: DateTime(2026, 8, 1),
+        description: 'Build and maintain our Flutter app.',
+      ),
+      const Job(
+        id: '2',
+        title: 'Backend Engineer',
+        company: 'DataWorks',
+        location: 'Cape Town',
+        employmentType: 'Contract',
+        isOpen: true,
+        description: 'Work on our payments API.',
+      ),
+      Job.closed(
+        id: '3',
+        title: 'UX Designer',
+        company: 'PixelCraft',
+        location: 'Pretoria',
+        salary: 'R20 000 – R35 000 per month',
+        employmentType: 'Full-time',
+        description: 'Design flows for our mobile app.',
+      ),
+      Job.remote(
+        id: '4',
+        title: 'DevOps Engineer',
+        company: 'CloudNine',
+        employmentType: 'Full-time',
+        isOpen: true,
+        description: 'Manage our CI/CD pipelines.',
+      ),
+    ];
+  }
+}
 
 void main() {
   testWidgets(
     'CareerHub shows loading, then job cards, nav bar, and reacts to filters',
     (WidgetTester tester) async {
-      await tester.pumpWidget(const ProviderScope(child: CareerHubApp()));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            jobsNotifierProvider.overrideWith(() => _FakeJobsNotifier()),
+          ],
+          child: const CareerHubApp(),
+        ),
+      );
 
       // Extra pump: MaterialApp.router resolves its initial route through
       // GoRouter's delegate rather than a hardcoded `home` widget — this
