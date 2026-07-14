@@ -147,7 +147,7 @@ class _JobCardState extends ConsumerState<JobCard> {
                                     final current = ref.read(
                                       savedJobIdsProvider,
                                     );
-                                    final updated = Set<int>.from(current);
+                                    final updated = Set<String>.from(current);
                                     if (isSaved) {
                                       updated.remove(job.id);
                                     } else {
