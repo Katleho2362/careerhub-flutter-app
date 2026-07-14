@@ -4,9 +4,11 @@ import '../screens/job_detail_screen.dart';
 import '../screens/saved_screen.dart';
 import '../widgets/scaffold_with_nav_bar.dart';
 
+// "When the app opens, go straight to the Jobs screen."
 final GoRouter appRouter = GoRouter(
   initialLocation: '/jobs',
   routes: [
+    //
     StatefulShellRoute.indexedStack(
       builder: (context, state, navigationShell) {
         return ScaffoldWithNavBar(navigationShell: navigationShell);
@@ -26,7 +28,7 @@ final GoRouter appRouter = GoRouter(
                 GoRoute(
                   path: ':id',
                   builder: (context, state) {
-                    final id = int.parse(state.pathParameters['id']!);
+                    final id = state.pathParameters['id']!;
                     return JobDetailScreen(jobId: id);
                   },
                 ),

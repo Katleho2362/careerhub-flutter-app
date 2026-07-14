@@ -1,3 +1,4 @@
+import 'package:careerhub_flutter_project/providers/jobs_notifier.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/job.dart';
@@ -8,7 +9,15 @@ import 'package:go_router/go_router.dart';
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
-  static const List<String> _filters = ['All', 'Remote', 'Full-time'];
+  // static const List<String> _filters = ['All', 'Remote', 'Full-time'];
+  static const List<String> _filters = [
+    'All',
+    'Remote',
+    'Full-time',
+    'Part-time',
+    'Internship',
+    'Contract',
+  ];
 
   Widget _buildCard(BuildContext context, List<Job> jobs, int index) {
     final job = jobs[index];
@@ -74,7 +83,8 @@ class HomeScreen extends ConsumerWidget {
                       ),
                       const SizedBox(height: 16),
                       FilledButton(
-                        onPressed: () => ref.invalidate(jobsProvider),
+                        onPressed: () =>
+                            ref.invalidate(jobsNotifierProvider), // ✅
                         child: const Text('Retry'),
                       ),
                     ],

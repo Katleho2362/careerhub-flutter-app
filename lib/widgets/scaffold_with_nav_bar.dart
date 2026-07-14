@@ -6,10 +6,12 @@ import 'package:go_router/go_router.dart';
 /// router state, never local widget state — so the bar can never show a
 /// tab as selected that the router doesn't agree with.
 class ScaffoldWithNavBar extends StatelessWidget {
+  //Highlight whichever tab I'm actually standing in" — this comes from the router, not from a variable you're keeping track of yourself
   final StatefulNavigationShell navigationShell;
 
   const ScaffoldWithNavBar({super.key, required this.navigationShell});
-
+  // When a tab is tapped, switch to it. But if it's the tab I'm already on,
+  // reset that tab back to its starting screen
   void _onTap(int index) {
     navigationShell.goBranch(
       index,

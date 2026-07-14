@@ -1,3 +1,4 @@
+import 'package:careerhub_flutter_project/providers/jobs_notifier.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -9,7 +10,7 @@ class SavedScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final jobsAsync = ref.watch(jobsProvider);
+    final jobsAsync = ref.watch(jobsNotifierProvider);
     final savedIds = ref.watch(savedJobIdsProvider);
 
     return Scaffold(
@@ -23,15 +24,18 @@ class SavedScreen extends ConsumerWidget {
               const Text('Couldn\'t load jobs.'),
               const SizedBox(height: 12),
               FilledButton(
-                onPressed: () => ref.invalidate(jobsProvider),
+                onPressed: () =>
+                    ref.invalidate(jobsNotifierProvider), // ✅ was jobsProvider
                 child: const Text('Retry'),
               ),
             ],
           ),
         ),
+        // Go through every job, and keep only the ones whose ID number is in my bookmarked list.
         data: (jobs) {
           final saved = jobs.where((job) => savedIds.contains(job.id)).toList();
 
+          // If nothing's bookmarked, show a friendly message instead of a blank screen
           if (saved.isEmpty) {
             return const Center(child: Text('Jobs you save will appear here.'));
           }

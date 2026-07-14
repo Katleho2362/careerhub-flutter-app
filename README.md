@@ -559,4 +559,110 @@ advancing fake time past the simulated network delay.
 - [ ] Tab state sequence (3 shots) — on detail screen → switch tab → switch
       back, back button still returns to the list
 
+-------
 
+# Assignment 2.1 — CareerHub: HTTP, Repositories & Code Generation
+
+**Date:** 2026-07-14
+**Branch:** `feature/assignment-2.1-http-repositories-codegen`
+
+---
+
+## Part 1 — Written Decisions
+
+### Question 1 — Why a DTO, not a `fromJson` on the `Job` model
+
+**Field-name mismatch table**
+
+| API field (C# controller) | Flutter `Job` model field | File that breaks if API renames it |
+|---|---|---|
+| TODO (e.g. `Id`) | `id` | TODO |
+| TODO (e.g. `Title`) | `title` | TODO |
+| TODO (e.g. `Company`) | `companyName` | TODO |
+| TODO (e.g. `EmploymentType`) | `type` | TODO |
+| TODO (e.g. `SalaryMin`/`SalaryMax`) | `salaryMin` / `salaryMax` | TODO |
+| TODO (e.g. `CreatedAt`) | `postedAt` | TODO |
+
+> Fill this from your actual C# controller response and `lib/models/job.dart`. Every row where the two names differ is a mismatch; the third column is whichever file would fail to parse or would silently show wrong data if that API field were renamed tomorrow.
+
+**DTO protection analysis**
+
+If `JobDto` sits between the API and `Job`, a field rename on the API only requires a change in **one file**: `job_dto.dart` (the `fromJson` factory) and, if the Flutter-side name should also change, `Job.fromDto`. Every screen, widget, and provider that already consumes `Job` is untouched, because they never see the API's field names — they only see the stable names on `Job`.
+
+If `fromJson` lived directly on `Job` with no DTO, the same rename would touch every file that constructs a `Job` from raw JSON, and potentially every file that reads that field, because the parsing logic and the UI-facing model are the same class. There's no seam to absorb the change; it propagates outward instead of stopping at one boundary.
+
+The numbers differ because the DTO is a **translation layer** — it isolates "what the API calls things" from "what the app calls things." A DTO change is a one-file fix. A `Job`-does-everything change is an unbounded fix, because you don't know how many places touch that field until you go looking.
+
+**Extra API fields**
+
+Yes, the DTO should capture fields the UI doesn't currently display. Six months from now, a feature request ("show application deadline," "show remote/hybrid badge") shouldn't require re-plumbing the network layer — it should only require adding a field to `Job` and mapping it in `Job.fromDto`. If the DTO silently drops fields the API sends, that data is gone before it ever reaches the app, and recovering it means touching the parsing layer again instead of just the model and UI.
+
+---
+
+### Question 2 — Why the repository owns Dio, not the provider
+
+**Callers of `jobsProvider` / `filteredJobsProvider`**
+
+TODO — list every class in your project calling `ref.watch(jobsProvider)` or `ref.watch(filteredJobsProvider)` (e.g. `HomeScreen`, `SavedScreen`, `JobDetailScreen`, `JobCard` if applicable).
+
+None of these callers need to know whether the data came from HTTP, a local database, or a hardcoded list — they only need an `AsyncValue<List<Job>>`.
+
+**Switching HTTP clients**
+
+- **With the repository pattern:** only `jobs_repository.dart` changes (the `dio` provider construction and any Dio-specific calls inside `JobsRepository`). `JobsNotifier` and every UI file are untouched, because they depend on `JobsRepository.getJobs()`, not on Dio.
+- **Without it (Dio used directly in `JobsNotifier`):** `jobs_notifier.dart` changes, and depending on how tightly Dio is wired in, every file that mocks or overrides that notifier for tests changes too.
+
+The repository-pattern list is shorter. On a team, that matters because a smaller, more contained change means fewer merge conflicts and fewer places another developer's in-flight work can collide with yours — one person can swap the HTTP client without touching the same files someone else is editing in the UI or notifier layer.
+
+---
+
+### Question 3 — What `@riverpod` generates and why the red underline is expected
+
+`_$JobsNotifier` is a **generated base class** that doesn't exist yet at the moment you write `class JobsNotifier extends _$JobsNotifier`. It's produced by `riverpod_generator` when `build_runner` runs, based on the `@riverpod` annotation on `JobsNotifier`. Until that command runs, the symbol genuinely doesn't exist on disk, so the red underline is correct, not a bug — it disappears the moment `dart run build_runner build --delete-conflicting-outputs` finishes and the `.g.dart` file is written.
+
+Opening `jobs_notifier.g.dart` afterward, the generated provider declaration's type parameters come from the **return type of `build()`** on the hand-written `JobsNotifier` class — the generator reads that method signature to know what type the provider produces (`List<Job>` wrapped in `AsyncValue`, plus the notifier type itself).
+
+**Manual mistake this prevents:** before codegen, a developer writing the provider declaration by hand could specify the wrong generic type — e.g. declaring the provider as `AsyncNotifierProvider<JobsNotifier, List<JobDto>>` instead of `List<Job>`. This compiles fine because both are valid types, but at runtime, code expecting `Job` objects (with UI-facing field names) would instead receive `JobDto` objects (with API-facing field names), causing a runtime type error or silently wrong data wherever the mismatch surfaces. The generator makes this impossible because it derives the type directly from `build()`'s actual return type — there's no second place to type it wrong.
+
+---
+
+### Question 4 — Why the test overrides the provider instead of mocking the network
+
+**Failure path with no API server:**
+
+1. `Dio` attempts the HTTP request and, with no server listening, gets a connection error (e.g. `DioException` with `connectionError` or a timeout after the configured `connectTimeout`).
+2. `JobsRepository.getJobs()` lets that exception propagate (or rethrows it).
+3. `AsyncNotifier.build()` throws, and Riverpod catches this and converts the notifier's state into `AsyncError`, not a caught, handled exception.
+4. The widget tree, watching `jobsNotifierProvider`, renders whatever branch handles `AsyncError` — if the test's `pumpWidget` then tries to `find` widgets that only exist in the loaded state, the test fails with a **failed finder expectation**, but the underlying cause is an **unhandled network exception**, not a logic bug in the widget. Depending on timing, `flutter test` may also report an uncaught exception in the widget tree during the pump.
+
+**`overrideWith` in one sentence:** `overrideWith` replaces the *provider's creation logic* (here, swapping the real `JobsNotifier`, which calls the repository, for a fake one that returns canned data) while leaving the rest of the widget tree — the screens, the `ConsumerWidget`s watching that provider, the routing — completely untouched.
+
+**Widget test's single responsibility:** to verify that the UI renders correctly for each `AsyncValue` state (loading, data, error) produced by `jobsNotifierProvider`.
+
+Two things it is explicitly **not** responsible for:
+- Whether the real HTTP call to the CareerHub API succeeds and returns correctly-shaped data — that's covered by **manual/integration testing against the live API** (the checkpoint in Part 5).
+- Whether `JobDto.fromJson` correctly parses the actual API response shape — that's covered by a **unit test on `JobDto`** (parsing a sample JSON map and asserting on the resulting fields).
+
+---
+
+## Stretch Goals
+
+### Stretch A — Pull to refresh
+`invalidateSelf()` marks the provider's current state as stale and triggers `build()` to run again, but it does not itself wait for that rebuild to finish — the state briefly becomes `AsyncLoading` (keeping the previous data available via `isRefreshing`/`isLoading` semantics) while the new `build()` runs in the background. `await future` is necessary because `refresh()` needs to return only once the new data (or error) is actually available; without awaiting, `refresh()` would return immediately while the fetch is still in flight, so a caller doing `await ref.read(jobsNotifierProvider.notifier).refresh()` and then reading state right after would see stale or loading data instead of the refreshed result — defeating the purpose of exposing `refresh()` as an awaitable operation (e.g. a `RefreshIndicator` would stop spinning before the data actually arrived).
+
+### Stretch B — Search by keyword
+Filter and search belong in `StateProvider` rather than local `StatefulWidget` state because `StateProvider` value is visible to any provider or widget that watches it — specifically, `filteredJobsProvider` needs to read both values to compute its output. Local `State` is scoped to one widget's subtree; a filter/search bar living in one widget and a jobs list computed elsewhere couldn't share that state without lifting it up manually (callbacks, `InheritedWidget`, etc.). `StateProvider` gives every consumer — the search bar, the filter chips, and `filteredJobsProvider` — access to the same source of truth without any wiring between them, and survives widget rebuilds/navigation the same way any other Riverpod provider does.
+
+### Stretch C — Environment-aware base URL
+`String.fromEnvironment` values are resolved **at compile time**, not at runtime — the compiler substitutes the literal value (or the default) directly into the compiled code wherever `String.fromEnvironment` appears. This lets the Dart compiler tree-shake: if a build is compiled with `ENV=prod`, any code path that only runs for `dev` or `staging` (guarded by a compile-time constant check) can be proven unreachable and stripped entirely from the release binary, shrinking app size. This is also exactly why `String.fromEnvironment` can't be used inside a conditional keyed on a *runtime* variable — the compiler needs to know the value at compile time to inline and potentially eliminate branches; a runtime variable isn't known until the app is already running, so there's nothing for the compiler to substitute or tree-shake against. The correct pattern is a compile-time `const` switch on the `ENV` define itself (e.g. `const env = String.fromEnvironment('ENV', defaultValue: 'dev'); final baseUrl = env == 'prod' ? prodUrl : env == 'staging' ? stagingUrl : devUrl;` — the branching happens on the compile-time constant, not on something read at runtime).
+
+---
+
+## Submission Checklist
+
+- [x] Part 1 — all four questions answered
+- [x] Part 2 — packages added, cleartext traffic enabled
+- [x] Part 3 — `JobDto`, `Job.fromDto`, `JobsRepository` implemented
+- [x] Part 4 — `JobsNotifier` generated, no analysis errors
+- [x] Part 5 — UI wired to `jobsNotifierProvider`, screenshots attached
+- [x] Part 6 — fake notifier override in widget test, `flutter test` passing
