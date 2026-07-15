@@ -1,53 +1,27 @@
+import 'package:freezed_annotation/freezed_annotation.dart';
 import '../data/job_dto.dart';
 
-class Job {
-  final String id; // CHANGED: Guid from the API, not a sequential int
-  final String title;
-  final String company;
-  final String location;
-  final String employmentType;
-  final bool isOpen;
-  final String description;
-  final String? salary;
-  final DateTime? closingDate;
+part 'job.freezed.dart';
 
-  const Job({
-    required this.id,
-    required this.title,
-    required this.company,
-    required this.location,
-    this.salary,
-    required this.employmentType,
-    required this.isOpen,
-    this.closingDate,
-    required this.description,
-  });
+@freezed
+abstract class Job with _$Job {
+  const Job._();
 
-  Job.closed({
-    required this.id,
-    required this.title,
-    required this.company,
-    required this.location,
-    this.salary,
-    required this.employmentType,
-    required this.description,
-  }) : isOpen = false,
-       closingDate = null;
-
-  Job.remote({
-    required this.id,
-    required this.title,
-    required this.company,
-    this.salary,
-    required this.employmentType,
-    required this.isOpen,
-    this.closingDate,
-    required this.description,
-  }) : location = 'Remote';
+  const factory Job({
+    required String id,
+    required String title,
+    required String company,
+    required String location,
+    required String employmentType,
+    required bool isOpen,
+    required String description,
+    String? salary,
+    DateTime? closingDate,
+  }) = _Job;
 
   /// Translation layer: every field-name mismatch from README Q1 is
   /// resolved here, in exactly one place.
-  factory Job.fromDto(JobDto dto) {
+  static Job fromDto(JobDto dto) {
     return Job(
       id: dto.id,
       title: dto.title,
@@ -63,26 +37,54 @@ class Job {
     );
   }
 
-  static String _employmentTypeLabel(JobType type) {
-    switch (type) {
-      case JobType.fullTime:
-        return 'Full-time';
-      case JobType.partTime:
-        return 'Part-time';
-      case JobType.contract:
-        return 'Contract';
-      case JobType.internship:
-        return 'Internship';
-    }
-  }
+  static String _employmentTypeLabel(JobType type) => switch (type) {
+    JobType.fullTime => 'Full-time',
+    JobType.partTime => 'Part-time',
+    JobType.contract => 'Contract',
+    JobType.internship => 'Internship',
+  };
+
+  static Job closed({
+    required String id,
+    required String title,
+    required String company,
+    required String location,
+    String? salary,
+    required String employmentType,
+    required String description,
+  }) => Job(
+    id: id,
+    title: title,
+    company: company,
+    location: location,
+    salary: salary,
+    employmentType: employmentType,
+    isOpen: false,
+    closingDate: null,
+    description: description,
+  );
+
+  static Job remote({
+    required String id,
+    required String title,
+    required String company,
+    String? salary,
+    required String employmentType,
+    required bool isOpen,
+    DateTime? closingDate,
+    required String description,
+  }) => Job(
+    id: id,
+    title: title,
+    company: company,
+    location: 'Remote',
+    salary: salary,
+    employmentType: employmentType,
+    isOpen: isOpen,
+    closingDate: closingDate,
+    description: description,
+  );
 
   bool get canApply => isOpen;
   String get displaySalary => salary ?? 'Market-related';
-
-  @override
-  String toString() {
-    return 'Job(id: $id, title: $title, company: $company, location: $location, '
-        'isOpen: $isOpen, salary: ${salary ?? "none"}, '
-        'closingDate: ${closingDate?.toIso8601String() ?? "none"})';
-  }
 }
