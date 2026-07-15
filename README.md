@@ -666,3 +666,174 @@ Filter and search belong in `StateProvider` rather than local `StatefulWidget` s
 - [x] Part 4 — `JobsNotifier` generated, no analysis errors
 - [x] Part 5 — UI wired to `jobsNotifierProvider`, screenshots attached
 - [x] Part 6 — fake notifier override in widget test, `flutter test` passing
+
+-----
+
+# CareerHub — Assignment 2.2: Immutable Models, Dart 3 & Freezed
+
+**Date completed:** 15 July 2026
+
+---
+
+## Part 1 — Written Decisions
+
+### Question 1 — The equality problem in your running app
+
+**Identity equality and the refresh scenario**
+
+Dart's default `==` operator compares objects by identity (memory address), not by content. Before Freezed, `Job` was a plain Dart class, so two `Job` instances built from identical field values were still considered unequal by `==`.
+
+In the CareerHub app, `filteredJobsProvider` rebuilds a new `List<Job>` every time the underlying `jobsNotifier` state changes or a filter chip is tapped. Consider the pull-to-refresh scenario: the API returns the exact same jobs on initial load and again after a refresh. `JobsNotifier.build()` runs again, parses the response into a brand-new `List<Job>`, and assigns it as the new provider state.
+
+Under identity equality, Riverpod compares the new list reference (and, by default list equality, each new `Job` instance) against the old one. Since every `Job` in the new list is a **new object in memory**, even though every field matches exactly, `==` returns `false`. Riverpod is forced to conclude that the data changed, even though nothing did. This means:
+
+- Every widget listening to `jobsNotifier` (or a derived provider like `filteredJobsProvider`) gets notified and rebuilds, regardless of whether the content actually changed.
+- Riverpod's built-in "skip rebuild if new state equals old state" optimization never kicks in, because it relies on `==`.
+
+**Concrete widget consequence**
+
+The widget that renders an individual job card is `JobCard` (`lib/widgets/job_card.dart`), built inside a `ListView.builder` on the jobs list screen. Because every `Job` instance is unequal to its predecessor by identity, Flutter's `Consumer`/`ListView` cannot use `==` to determine "this item didn't change, skip rebuilding it." Concretely:
+
+- Every `JobCard` in the list rebuilds on every refresh, even for jobs whose data is byte-for-byte identical to what was already on screen. This is wasted rebuild work — a performance problem that scales with list length.
+- If `JobCard` contains any local animation state tied to object identity (for example, an `AnimatedSwitcher` keyed on the `Job` object itself rather than `job.id`), the animation would spuriously replay on every refresh because the "old" and "new" child are never seen as equal, producing a visible flicker even though the job hasn't changed.
+
+**After Freezed: field-by-field equality review**
+
+Freezed generates `==` and `hashCode` based on **all fields declared in the const factory constructor**, using each field's own `==`. For `Job`:
+
+| Field | Type | Correctly compared by Freezed's generated `==`? |
+|---|---|---|
+| `id` | `String` | Yes — `String` has correct value equality |
+| `title` | `String` | Yes |
+| `company` | `String` | Yes |
+| `location` | `String` | Yes |
+| `employmentType` | `String` | Yes |
+| `isOpen` | `bool` | Yes — `bool` has value equality |
+| `description` | `String` | Yes |
+| `salary` | `String?` | Yes — nullable `String` still compares by value |
+| `closingDate` | `DateTime?` | **No** — `DateTime`'s own `==` compares instant, but *does* have correct value equality in Dart (two `DateTime` objects with the same microsecondsSinceEpoch and the same UTC/local flag are equal). The subtlety here isn't lack of equality, it's that a `DateTime` in local time and the "same" `DateTime` in UTC compare as **not equal** even if they represent the same moment. If the API always returns UTC and the app never converts to local before comparison, this is safe. If any code path calls `.toLocal()` before constructing a `Job` from one source and not another, two logically-identical jobs would compare unequal. |
+
+To make equality fully correct for `closingDate`, the practical fix is to **normalize all `DateTime` values to UTC (or always local) before constructing a `Job`**, so equality is never accidentally broken by a representation mismatch rather than an actual data mismatch. None of the other fields in `Job` require special handling — they are all primitives with correct built-in value equality.
+
+---
+
+### Question 2 — Which models get json_serializable and which do not
+
+**Which model owns the JSON boundary**
+
+`JobDto` is responsible for reading raw JSON from the API response — it is the JSON boundary. `Job` is the domain model used by the rest of the app (UI, providers) and is never constructed directly from JSON.
+
+**Why `json_serializable` doesn't belong on `Job`**
+
+Attaching `json_serializable` to `Job` would mean the generator expects `Job`'s field names to map directly onto the API's JSON keys. But several of `Job`'s field names intentionally diverge from the API's key names as part of the translation layer:
+
+- API key `companyName` → `Job.company`
+- API key `salaryDisplay` → `Job.salary`
+
+If `Job` were generated straight from JSON, either the API's exact key names would have to leak into the domain model (`companyName` instead of the cleaner `company`), or every mismatch would need a `@JsonKey` annotation duplicated on the domain model — meaning the same "API name ↔ app name" mapping would exist in **two places** instead of one. Worse, `Job` also has fields that are **derived, not sent by the API at all** (`isOpen`, computed from `closingDate.isAfter(DateTime.now())`), which has no JSON representation whatsoever and cannot be expressed through `json_serializable` annotations. Keeping `json_serializable` on `JobDto` only, and doing the translation manually in `Job.fromDto`, keeps the API's shape and the app's shape cleanly separated.
+
+**What drives the generated `fromJson` in `JobDto`**
+
+The generator reads the **field declarations inside `JobDto`'s const factory constructor** — specifically each field's declared name and declared type. For a field like `required DateTime closingDate`, the generator knows to call `DateTime.parse(json['closingDate'] as String)` because the declared type is `DateTime`. For fields where the Dart field name differs from the JSON key, the mechanism is the `@JsonKey(name: 'apiKeyName')` annotation placed directly on that constructor parameter — this tells the generator which JSON key to read from before assigning it to the differently-named Dart field.
+
+**`fromDto`'s continued role**
+
+After conversion, `Job.fromDto` is still the single point of translation between `JobDto` (API shape) and `Job` (app shape) — it is where every field-name and field-shape mismatch is resolved, and it is where derived fields like `isOpen` get computed. If the API renamed a field tomorrow (say `companyName` → `orgName`), only **one file** needs to change: the `@JsonKey(name: ...)` annotation on `JobDto`, plus the one line inside `fromDto` that reads `dto.companyName`. No other file in the app references the API's raw field names.
+
+If `fromDto` did not exist and `Job` read directly from JSON, every widget, provider, and test that constructs or expects a `Job` shape would potentially need to change whenever the API changed, and the derived/renamed fields would have to be re-solved in every call site rather than once, centrally.
+
+---
+
+### Question 3 — Freezed and custom behaviour: the private constructor
+
+**What `const Job._()` does**
+
+`const Job._()` declares a private, unnamed, no-argument constructor on the `Job` class. Freezed's generated mixin (`_$Job`) supplies the abstract getters for `==`, `hashCode`, `copyWith`, and `toString`, but it does **not** supply a way to add custom methods or getters to the class body — that requires the class itself to have its own constructor Freezed can attach additional members to. Declaring `const Job._()` gives Freezed a docking point: with this private constructor present, you're allowed to add instance methods and getters (like `canApply` and `displaySalary`) directly inside the `Job` class body, alongside the `const factory Job({...}) = _Job;`.
+
+Without `const Job._()`, attempting to add an instance method or getter to a `@freezed` class produces a compile error, because Freezed's macro-based generation assumes the class has no additional hand-written members unless this private constructor signals otherwise.
+
+**What changes about `fromDto`**
+
+Freezed interprets **every factory constructor** declared inside a `@freezed` class as a named variant of a union/sealed type — this is how Freezed supports union types (e.g., a `Success`/`Failure`-style sealed model) when multiple `factory ClassName.variantName(...)` declarations exist. Since `Job.fromDto` was originally a `factory` constructor, Freezed would treat it as an attempt to declare a second union variant of `Job`, which is not the intended behaviour here — `Job` should remain a single-shape class, not a union.
+
+The fix is to convert `fromDto` from a `factory` constructor into a **static method** returning `Job`:
+
+```dart
+static Job fromDto(JobDto dto) {
+  return Job(
+    id: dto.id,
+    ...
+  );
+}
+```
+
+The method body is completely unchanged — only the declaration keyword changes (`factory Job.fromDto(...)` becomes `static Job fromDto(...)`).
+
+**Why the call site stays identical**
+
+The call site in the repository calls it as `Job.fromDto(dto)`. Both a factory constructor named `fromDto` and a static method named `fromDto` are invoked with the exact same syntax — `ClassName.memberName(args)` — because Dart doesn't distinguish between the two at the call site. Converting from `factory` to `static` is purely a declaration-side change; nothing in `jobs_repository.dart` needs to be touched.
+
+---
+
+### Question 4 — Sealed classes and the compile-time guarantee
+
+**What `sealed` enforces**
+
+The `sealed` keyword restricts all direct subclasses of `ApiResult<T>` to being declared **in the same library (file)** as `ApiResult` itself. This is the file-location rule: `Success<T>` and `Failure<T>` must live in `lib/data/api_result.dart`, the same file as the `sealed class ApiResult<T>` declaration — no subclass can be added from another file, even within the same package.
+
+This file-location constraint is exactly what makes compile-time exhaustiveness checking possible: because the compiler can see **every possible subclass** of `ApiResult<T>` by scanning that one file, it can prove, at compile time, whether a `switch` over an `ApiResult<T>` value has covered every case. If subclasses could be declared anywhere in the codebase, the compiler could never be sure it had seen the full set of possibilities.
+
+**Exhaustiveness checking in a switch expression**
+
+"Exhaustiveness checking" means the compiler verifies that a `switch` expression on a sealed type's value has an arm for every possible subclass, with no case left unhandled. In `JobsNotifier.build()`:
+
+```dart
+return switch (result) {
+  Success(:final data) => data,
+  Failure(:final message) => throw Exception(message),
+};
+```
+
+If only `Success` were handled and the `Failure` arm were omitted, this would fail to **compile** — not fail at runtime, not throw a `MissingCaseException`, but produce a compile-time error stating the switch is not exhaustive. This is the core guarantee: a genuinely new bug class (an unhandled failure path landing in the UI as a raw crash) is caught before the app ever runs.
+
+**Contrast with `abstract class`**
+
+If `ApiResult<T>` were declared as an ordinary `abstract class` instead of `sealed`, any file anywhere in the project (or in a separate package) could declare `class SomethingElse extends ApiResult<T> {}`. The compiler would have no way of enumerating every possible subtype, so it could not prove a `switch` was exhaustive — it would require a `default:` arm, and any genuinely new subtype introduced later could silently fall through that default without the compiler ever raising an error. `sealed` trades that openness for the exhaustiveness guarantee.
+
+**Why `Failure<T>` carries `T` even though it never uses it**
+
+`Failure<T>` must extend `ApiResult<T>` in order to be a valid member of the sealed hierarchy for a specific `ApiResult<T>` instantiation — for example, `ApiResult<List<Job>>`. Because `ApiResult<T>` is generic, every concrete subclass used in a `switch` on `ApiResult<T>` must also be parameterized by the same `T`, even if that particular subclass has no actual use for a value of that type. Without carrying `T`, `Failure` would only be able to extend a non-generic `ApiResult` (or a fixed instantiation like `ApiResult<dynamic>`), which would break type safety — the compiler would no longer know that a `Failure` returned from `getJobs()` is specifically an `ApiResult<List<Job>>`, and the exhaustiveness/type checking on the switch in `build()` would not correctly type-narrow `result` to `List<Job>` in the `Success` arm.
+
+---
+
+## Part 6 — build_runner Output
+
+
+Generated files confirmed present:
+- `lib/data/job_dto.freezed.dart`
+- `lib/data/job_dto.g.dart`
+- `lib/models/job.freezed.dart`
+- `lib/data/jobs_repository.g.dart`
+- `lib/providers/jobs_notifier.g.dart`
+
+---
+
+## Part 9 — Why the Widget Test Needs No Modification
+
+The widget test overrides `jobsNotifier` with a fake notifier whose `build()` returns a plain `Future<List<Job>>` directly, bypassing the real `JobsRepository` and therefore the network call, the `ApiResult` wrapping, and the `DioException` handling entirely. Because Riverpod only cares about the **provider's declared return type** — `Future<List<Job>>` — and not about how that value was produced internally, the fake's simple direct return and the real notifier's `Success`/`Failure` switch-and-unwrap logic both satisfy the exact same contract from the test's point of view. Since the real `build()`'s public signature (`Future<List<Job>> build()`) never changed — only its internal implementation gained the `ApiResult` unwrapping step — the fake override written for Assignment 2.1 still substitutes cleanly with zero edits.
+
+
+
+---
+
+## Submission Checklist
+
+- [x] Part 1 — Q1–Q4 answered above
+- [x] Part 2 — `freezed_annotation`, `json_annotation` in dependencies; `freezed`, `json_serializable` in dev_dependencies
+- [x] Part 3 — Dart 3 syntax upgrades applied
+- [x] Part 4 — `JobDto` converted to `@freezed` (`abstract class`, Freezed 3.x)
+- [x] Part 5 — `Job` converted to `@freezed` (`abstract class`, `const Job._()`, `fromDto` as static method)
+- [x] Part 6 — `build_runner` clean, `flutter analyze` zero errors
+- [x] Part 7 — `ApiResult<T>` sealed class with `Success<T>` / `Failure<T>`
+- [x] Part 8 — Repository returns `ApiResult`; notifier pattern-matches exhaustively
+- [x] Part 9 — `flutter test` passes with no test file changes
