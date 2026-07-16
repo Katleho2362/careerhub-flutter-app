@@ -84,7 +84,7 @@ class HomeScreen extends ConsumerWidget {
                       const SizedBox(height: 16),
                       FilledButton(
                         onPressed: () =>
-                            ref.invalidate(jobsNotifierProvider), // ✅
+                            ref.invalidate(jobsProvider), 
                         child: const Text('Retry'),
                       ),
                     ],
