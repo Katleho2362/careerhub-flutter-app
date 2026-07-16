@@ -1,76 +1,27 @@
-// import 'package:flutter_riverpod/flutter_riverpod.dart';
-// import '../models/job.dart';
-
-// final jobsProvider = FutureProvider<List<Job>>((ref) async {
-//   await Future.delayed(const Duration(milliseconds: 1500));
-
-//   return [
-//     Job(
-//       id: '1',
-//       title: 'Flutter Developer',
-//       company: 'CareerHub',
-//       location: 'Johannesburg',
-//       salary: 'R30 000 – R45 000 per month',
-//       employmentType: 'Full-time',
-//       isOpen: true,
-//       closingDate: DateTime(2026, 8, 1),
-//       description: 'Build and maintain our Flutter app.',
-//     ),
-//     const Job(
-//       id: '2',
-//       title: 'Backend Engineer',
-//       company: 'DataWorks',
-//       location: 'Cape Town',
-//       employmentType: 'Contract',
-//       isOpen: true,
-//       description: 'Work on our payments API.',
-//     ),
-//     Job.closed(
-//       id: '3',
-//       title: 'UX Designer',
-//       company: 'PixelCraft',
-//       location: 'Pretoria',
-//       salary: 'R20 000 – R35 000 per month',
-//       employmentType: 'Full-time',
-//       description: 'Design flows for our mobile app.',
-//     ),
-//     Job.remote(
-//       id: '4',
-//       title: 'DevOps Engineer',
-//       company: 'CloudNine',
-//       employmentType: 'Full-time',
-//       isOpen: true,
-//       description: 'Manage our CI/CD pipelines.',
-//     ),
-//   ];
-// });
-
-// final selectedFilterProvider = StateProvider<String>((ref) => 'All');
-
-// final savedJobIdsProvider = StateProvider<Set<String>>(
-//   (ref) => {},
-// ); // CHANGED: was Set<int>
-
-// final filteredJobsProvider = Provider<AsyncValue<List<Job>>>((ref) {
-//   final jobsAsync = ref.watch(jobsProvider);
-//   final filter = ref.watch(selectedFilterProvider);
-
-//   return jobsAsync.whenData((jobs) {
-//     if (filter == 'All') return jobs;
-
-//     final openJobs = jobs.where((job) => job.isOpen).toList();
-
-//     if (filter == 'Remote') {
-//       return openJobs.where((job) => job.location == 'Remote').toList();
-//     }
-
-//     return openJobs.where((job) => job.employmentType == filter).toList();
-//   });
-// });
-
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
+import 'package:isar_community/isar.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../models/job.dart';
-import '../providers/jobs_notifier.dart';
+import 'jobs_notifier.dart';
+
+// ── Infrastructure placeholders — overridden in main() ────────────────
+
+final isarProvider = Provider<Isar>((ref) {
+  throw UnimplementedError('isarProvider must be overridden in main()');
+});
+
+final sharedPreferencesProvider = Provider<SharedPreferences>((ref) {
+  throw UnimplementedError('sharedPreferencesProvider must be overridden in main()');
+});
+
+final dioProvider = Provider<Dio>((ref) {
+  return Dio(BaseOptions(baseUrl: 'http://10.0.2.2:5234')); // adjust to your API base URL
+});
+
+// ── Jobs feature state ─────────────────────────────────────────────────
 
 final selectedFilterProvider = StateProvider<String>((ref) => 'All');
 
@@ -81,7 +32,7 @@ final selectedFilterProvider = StateProvider<String>((ref) => 'All');
 final savedJobIdsProvider = StateProvider<Set<String>>((ref) => {});
 
 final filteredJobsProvider = Provider<AsyncValue<List<Job>>>((ref) {
-  final jobsAsync = ref.watch(jobsNotifierProvider);
+  final jobsAsync = ref.watch(jobsProvider);
   final filter = ref.watch(selectedFilterProvider);
 
   // if no specific filter, just hand back everything

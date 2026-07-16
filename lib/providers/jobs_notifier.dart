@@ -13,7 +13,9 @@ class JobsNotifier extends _$JobsNotifier {
     final result = await repository.getJobs();
 
     return switch (result) {
+      // hand the job list to the screen.
       Success(:final data) => data,
+      // turn the friendly error message into something the screen can show the user.
       Failure(:final message) => throw Exception(message),
     };
   }
