@@ -1,10 +1,34 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'router/app_router.dart'; // WAS: import 'screens/home_screen.dart';
+import 'package:isar_community/isar.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-void main() {
-  runApp(const ProviderScope(child: CareerHubApp()));
+import 'data/job_application_isar.dart';
+import 'providers/job_providers.dart';
+import 'router/app_router.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  final dir = await getApplicationDocumentsDirectory();
+  final isar = await Isar.open(
+    [JobApplicationIsarSchema],
+    directory: dir.path,
+  );
+
+  final prefs = await SharedPreferences.getInstance();
+
+  runApp(
+    ProviderScope(
+      overrides: [
+        isarProvider.overrideWithValue(isar),
+        sharedPreferencesProvider.overrideWithValue(prefs),
+      ],
+      child: const CareerHubApp(),
+    ),
+  );
 }
 
 class CareerHubApp extends StatelessWidget {
@@ -20,7 +44,6 @@ class CareerHubApp extends StatelessWidget {
     );
 
     return MaterialApp.router(
-      // WAS: MaterialApp(
       title: 'CareerHub',
       theme: ThemeData(
         useMaterial3: true,
@@ -75,7 +98,7 @@ class CareerHubApp extends StatelessWidget {
         ),
       ),
       themeMode: ThemeMode.system,
-      routerConfig: appRouter, // WAS: home: const HomeScreen(),
+      routerConfig: appRouter,
     );
   }
 }

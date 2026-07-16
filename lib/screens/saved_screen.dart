@@ -10,7 +10,7 @@ class SavedScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final jobsAsync = ref.watch(jobsNotifierProvider);
+    final jobsAsync = ref.watch(jobsProvider);
     final savedIds = ref.watch(savedJobIdsProvider);
 
     return Scaffold(
@@ -25,7 +25,7 @@ class SavedScreen extends ConsumerWidget {
               const SizedBox(height: 12),
               FilledButton(
                 onPressed: () =>
-                    ref.invalidate(jobsNotifierProvider), // ✅ was jobsProvider
+                    ref.invalidate(jobsProvider), // was jobsProvider
                 child: const Text('Retry'),
               ),
             ],
