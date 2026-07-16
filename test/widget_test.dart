@@ -65,7 +65,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            jobsNotifierProvider.overrideWith(() => _FakeJobsNotifier()),
+            jobsProvider.overrideWith(() => _FakeJobsNotifier()),
           ],
           child: const CareerHubApp(),
         ),
