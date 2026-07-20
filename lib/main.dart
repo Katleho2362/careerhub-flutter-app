@@ -6,7 +6,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'data/job_application_isar.dart';
-import 'providers/job_providers.dart';
+import 'data/job_cache.dart'; // <-- new import
+import 'core/app_providers.dart';
 import 'router/app_router.dart';
 
 Future<void> main() async {
@@ -14,7 +15,7 @@ Future<void> main() async {
 
   final dir = await getApplicationDocumentsDirectory();
   final isar = await Isar.open(
-    [JobApplicationIsarSchema],
+    [JobApplicationIsarSchema, JobCacheSchema], // <-- JobCacheSchema added
     directory: dir.path,
   );
 
