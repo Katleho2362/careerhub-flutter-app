@@ -1,18 +1,22 @@
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-part 'connectivity_provider.g.dart';
+final Connectivity _connectivity = Connectivity();
 
-@riverpod
-Stream<List<ConnectivityResult>> connectivityStream(Ref ref) {
-  return Connectivity().onConnectivityChanged;
-}
+final connectivityStreamProvider = StreamProvider<List<ConnectivityResult>>((
+  ref,
+) {
+  return _connectivity.onConnectivityChanged;
+});
 
-@riverpod
-bool isOffline(Ref ref) {
-  final connectivity = ref.watch(connectivityStreamProvider);
-  return connectivity.maybeWhen(
-    data: (results) => results.every((r) => r == ConnectivityResult.none),
-    orElse: () => false,
+final isOfflineProvider = Provider<bool>((ref) {
+  final connectivityAsync = ref.watch(connectivityStreamProvider);
+
+  return connectivityAsync.when(
+    data: (results) {
+      return results.every((result) => result == ConnectivityResult.none);
+    },
+    loading: () => false,
+    error: (_, __) => false,
   );
-}
+});

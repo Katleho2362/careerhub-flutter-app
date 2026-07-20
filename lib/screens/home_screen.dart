@@ -1,15 +1,16 @@
+import 'package:careerhub_flutter_project/providers/filter_notifier.dart';
 import 'package:careerhub_flutter_project/providers/jobs_notifier.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/job.dart';
 import '../widgets/job_card.dart';
 import '../providers/job_providers.dart';
+import '../providers/connectivity_provider.dart'; // <-- new import
 import 'package:go_router/go_router.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
-  // static const List<String> _filters = ['All', 'Remote', 'Full-time'];
   static const List<String> _filters = [
     'All',
     'Remote',
@@ -21,17 +22,16 @@ class HomeScreen extends ConsumerWidget {
 
   Widget _buildCard(BuildContext context, List<Job> jobs, int index) {
     final job = jobs[index];
-    return JobCard(
-      job: job,
-      onTap: () =>
-          context.push('/jobs/${job.id}'), // navigates by ID, never index
-    );
+    return JobCard(job: job, onTap: () => context.push('/jobs/${job.id}'));
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final filteredAsync = ref.watch(filteredJobsProvider);
-    final selectedFilter = ref.watch(selectedFilterProvider);
+    final selectedFilter = ref.watch(filterProvider);
+    final isOffline = ref.watch(isOfflineProvider); // <-- new
+
+    final colorScheme = Theme.of(context).colorScheme;
 
     return Scaffold(
       appBar: AppBar(title: const Text('CareerHub'), centerTitle: false),
@@ -50,8 +50,7 @@ class HomeScreen extends ConsumerWidget {
                           label: label,
                           selected: label == selectedFilter,
                           onSelected: () {
-                            ref.read(selectedFilterProvider.notifier).state =
-                                label;
+                            ref.read(filterProvider.notifier).select(label);
                           },
                         ),
                       ),
@@ -61,10 +60,38 @@ class HomeScreen extends ConsumerWidget {
             ),
           ),
 
+          // Offline banner — appears/disappears automatically as
+          // isOfflineProvider changes, no user interaction needed.
+          if (isOffline)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: colorScheme.errorContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.cloud_off_rounded,
+                    size: 18,
+                    color: colorScheme.onErrorContainer,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      "You're offline — showing saved jobs.",
+                      style: TextStyle(color: colorScheme.onErrorContainer),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
           Expanded(
             child: filteredAsync.when(
               loading: () => const Center(child: CircularProgressIndicator()),
-
               error: (error, stackTrace) => Center(
                 child: Padding(
                   padding: const EdgeInsets.all(24),
@@ -83,15 +110,13 @@ class HomeScreen extends ConsumerWidget {
                       ),
                       const SizedBox(height: 16),
                       FilledButton(
-                        onPressed: () =>
-                            ref.invalidate(jobsProvider), 
+                        onPressed: () => ref.invalidate(jobsProvider),
                         child: const Text('Retry'),
                       ),
                     ],
                   ),
                 ),
               ),
-
               data: (jobs) {
                 if (jobs.isEmpty) {
                   return const Center(

@@ -2,7 +2,7 @@ import 'package:collection/collection.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../models/application_status.dart';
-import 'job_providers.dart';
+import '../core/app_providers.dart';
 
 part 'applications_filter_notifier.g.dart';
 

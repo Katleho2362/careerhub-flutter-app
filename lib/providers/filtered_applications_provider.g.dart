@@ -57,4 +57,4 @@ final class FilteredApplicationsProvider
 }
 
 String _$filteredApplicationsHash() =>
-    r'f90afd687c628c7df82706e1eba5b5c7395b5673';
+    r'0005bab31b0296ac2c791782b36cf294695a0390';

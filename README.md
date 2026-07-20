@@ -837,3 +837,172 @@ The widget test overrides `jobsNotifier` with a fake notifier whose `build()` re
 - [x] Part 7 — `ApiResult<T>` sealed class with `Success<T>` / `Failure<T>`
 - [x] Part 8 — Repository returns `ApiResult`; notifier pattern-matches exhaustively
 - [x] Part 9 — `flutter test` passes with no test file changes
+
+------
+## ASSIGNMENT 2.3  ·  CAREERHUB
+## Local Persistence and Offline-Firs
+
+## Part 1 — Written Decisions
+
+### Question 1 — Two persistence mechanisms
+
+**SharedPreferences cannot store the jobs list.** SharedPreferences only accepts String,
+bool, int, double, and List<String> — a List<Job> matches none of those. To store it
+anyway you'd have to call `jsonEncode()` on the entire list on every write, and
+`jsonDecode()` on the entire list on every read, both running synchronously on the main
+isolate. If the user opens the jobs screen while that decode is still running — say,
+because the cached list has grown to a few hundred entries — the UI thread is blocked
+for the whole decode, so frames aren't drawn, animations stall, and gestures don't
+respond, i.e. jank or a dropped frame the user directly perceives. This isn't a size
+limit problem, it's a "blocking the isolate that also draws every frame" problem.
+
+**Isar needs a dedicated schema class, not a plain List<Job>.** Isar isn't a generic
+object store — it's a typed, indexed embedded database. The `@collection` annotation
+tells Isar's code generator "this class is a table": the generator reads every field
+and produces the binary read/write bindings, the `Id` indexing, and a type-safe query
+API (`.where()`, `.filter()`, etc.) specific to that shape. A plain `List<Job>` has none
+of that — Isar has no generated schema to map Job's fields to storage, no index, and no
+way to query it. Without a `@collection`-annotated class and the generated `.g.dart`
+file, Isar has nothing to write bytes against.
+
+**Why a third class instead of annotating JobDto or Job.** `Job` is `@freezed`, and
+freezed generates an immutable class with `const` constructors and `final` fields —
+but Isar's generator requires every persisted field to be mutable (`late`, not `final`)
+so it can populate them field-by-field when reading a row back from disk. `@freezed`
+and `@collection` on the same class is a direct conflict: freezed forbids the mutable
+fields Isar's generator requires. `JobDto` is shaped for the network boundary (it may
+have nullable/optional fields matching the API's JSON, not the domain's guarantees) and
+carries no `@collection` annotation of its own — repurposing it would require changing
+its shape for two unrelated concerns. A third class, `JobCache` (or similar), exists
+solely so the domain model can stay immutable and the network model can stay
+JSON-shaped while the storage model does exactly what Isar needs.
+
+### Question 2 — Isar's type limitations
+
+**Enum storage strategy.** [Your enum, e.g. `JobType`] is stored in the schema class as
+a plain `String` field holding `.name` (e.g. `jobType.name`). On write:
+`jobTypeName = job.jobType.name`. On read, I look the string up against
+`JobType.values` and reconstruct the enum — if the stored string doesn't match any
+known case, I fall back to `[pick one, e.g. JobType.fullTime]` rather than letting the
+lookup throw. A fallback is required because the cache is read on every cold boot,
+often before the network has confirmed anything — if a future app version renames or
+removes an enum case, an old cached row could contain a string that no longer matches
+anything. Throwing there would crash app startup from stale local data the user has no
+way to fix; a safe default keeps the app usable and lets the next successful network
+fetch overwrite that row with a current value.
+
+**DateTime vs epoch milliseconds.** Isar 3.x stores `DateTime` fields natively, handling
+serialization internally, so I use `DateTime` directly rather than an `int` of epoch
+milliseconds. The time-zone edge case: `DateTime.now()` (or a parsed date) can be
+either local-time or UTC depending on how it was constructed. If I store it as a raw
+epoch `int`, that distinction is lost — reading it back requires me to manually decide
+whether to reconstruct it as local or UTC, and get that decision consistently right
+everywhere I read the field. If the write and read code disagree even once (e.g. one
+path treats it as local, another as UTC), the UI silently displays a closing date
+that's off by the device's UTC offset — with no error, just a wrong date on screen.
+Isar's native `DateTime` field preserves the value's meaning through
+serialization, so this ambiguity doesn't get a chance to creep in.
+
+### Question 3 — Initialization order
+
+**WidgetsFlutterBinding.ensureInitialized().** This call creates and installs the
+binding objects (`WidgetsBinding`, and its mixins like `ServicesBinding`) that own the
+platform channel — the mechanism Dart uses to talk to native Android/iOS code.
+`getApplicationDocumentsDirectory()` (like `Isar.open()` and `SharedPreferences`) works
+by sending a message over a platform channel, so if it's called before that binding
+exists, there's no channel to send the message on. Calling it first throws:
+
+(the exact message names the specific binding mixin whose `.instance` was accessed
+too early — e.g. "The ServicesBinding.instance getter... only available once that
+binding has been initialized"). That's why `ensureInitialized()` must be the very
+first statement in `main()`.
+
+**Why throw instead of returning null/a default.** `isarProvider` and `prefsProvider`
+throwing `UnimplementedError` when unoverridden turns a missing override into an
+immediate, loud, unmissable failure at the exact provider that's misconfigured. If they
+returned `null` or a default instead, every reader downstream would either need null
+checks sprinkled everywhere, or would silently run against a fake/empty
+store — producing wrong behavior (e.g. "no jobs cached" when actually the override was
+just forgotten) that's much harder to trace back to its cause.
+
+**Override timing.** `overrideWithValue` takes effect the moment the `ProviderScope` is
+constructed with that override in its list — before any provider in that scope is first
+read. Riverpod resolves overrides when building the provider container, ahead of any
+`build()` execution. So if a provider's `build()` calls `ref.watch(isarProvider)`
+synchronously, the override is already visible at that point — `ref.watch` returns the
+overridden value directly, never touching the original throwing factory.
+
+**Two disadvantages of a lazy `FutureProvider<Isar>` instead of eager init.**
+1. *(runtime)* The first read of Isar could happen mid-interaction — e.g. the moment a
+   user opens the jobs tab — instead of at a controlled startup point. If `Isar.open()`
+   fails there (corrupted db file, disk full, permissions), the error surfaces
+   asynchronously inside whatever screen happened to trigger it first, which is much
+   harder to reproduce and debug than a clean startup failure.
+2. Every provider that needs Isar synchronously (like the repository provider, which
+   just does `ref.watch(isarProvider)` and expects an `Isar` back) would instead have to
+   watch a `Future<Isar>` and handle its own loading/error states, cascading async-ness
+   through providers that have nothing to do with initialization timing — this
+   assignment's eager pattern avoids that by guaranteeing Isar is already open and
+   synchronous by the time `runApp()` is even called.
+
+### Question 4 — Cache-then-network state transitions
+
+**Three transitions in build():**
+1. **(none) → AsyncLoading.** This is the provider's default state the instant it's
+   first watched, before any line of `build()` has completed. Caused by: the provider
+   being watched for the first time (nothing in `build()` has run yet). Widget effect:
+   `.when()`'s loading arm fires — `CircularProgressIndicator` visible, `ListView` not
+   built.
+2. **AsyncLoading → AsyncData(cachedJobs).** Caused by the line
+   `state = AsyncData(cachedJobs)` after `getCachedJobs()` resolves, only if the cached
+   list is non-empty. Widget effect: the screen rebuilds, `.when()`'s data arm fires —
+   spinner disappears, `ListView` renders the cached jobs.
+3. **AsyncData(cachedJobs) → AsyncData(freshJobs) (or unchanged).** Caused by the final
+   `return` of the switch expression once `getJobs()` resolves — on `Success` this
+   returns the fresh network data, on `Failure` with a non-empty cache it returns
+   `cachedJobs` again. Widget effect: the list silently updates in place if the data
+   differs — no spinner reappears, because the provider already had `AsyncData` before
+   this transition, not `AsyncLoading`.
+
+**If the Failure arm threw instead of returning cachedJobs.** `filteredJobsProvider`
+derives its value by watching the raw jobs notifier, so if that notifier's `build()`
+threw, `filteredJobsProvider` would itself resolve to `AsyncError`, not `AsyncData`. The
+jobs screen's `.when()` would then hit its `error` arm and show a full error screen —
+discarding the cached list that was already sitting on screen a moment earlier. Under
+the assignment's cache-then-network contract, only throwing when the cache is *also*
+empty is more correct: throwing whenever the cache exists would replace a legitimate
+"showing saved data" state with a needless error screen, punishing the user for a
+transient network failure the cache was specifically built to hide.
+
+**isOfflineProvider state on a cold boot with the device already offline.**
+`connectivity_plus`'s stream only emits on *changes*, not on subscription — so at the
+very first render, `connectivityStreamProvider` is still `AsyncLoading` (it hasn't
+emitted anything yet), and `isOfflineProvider`'s `.when()` returns `false` for the
+loading arm. That means on a cold boot into an already-offline device, the offline
+banner is briefly absent even though the device has no connection — it only appears
+once the stream's first (change) event fires, or once the network call itself fails.
+This is an acceptable trade-off for this assignment because the cache-then-network
+flow already shows the correct data (cached jobs) immediately regardless of the banner,
+and the banner catches up within one frame of the first connectivity event or failed
+fetch — it's a brief cosmetic lag, not a data-correctness bug.
+
+## Cold-boot cache demo
+[Describe: launched app with API running, jobs loaded normally. Force-closed from task
+switcher. Enabled airplane mode. Relaunched, navigated to jobs tab — jobs appeared
+immediately with no spinner, offline banner visible. Re-enabled network — banner
+disappeared without any interaction.]
+
+## Filter persistence demo
+[Describe: with network on, selected the "Remote" chip. Force-closed the app.
+Relaunched — "Remote" was already selected with no tap needed, confirming
+FilterNotifier wrote to and read back from SharedPreferences correctly.]
+
+## Test modifications
+`test/widget_test.dart` was modified. `HomeScreen` now watches `filterNotifierProvider`,
+which depends on `prefsProvider`. The test's `ProviderScope` never overrode
+`prefsProvider`, so it still pointed at the `UnimplementedError` placeholder, and
+`HomeScreen.build()` threw immediately. Fix: added
+`SharedPreferences.setMockInitialValues({})` followed by
+`await SharedPreferences.getInstance()` at the start of the test, and added
+`prefsProvider.overrideWithValue(prefs)` to the `ProviderScope`'s overrides list. No
+other test logic was changed.

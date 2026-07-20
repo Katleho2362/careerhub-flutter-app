@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:careerhub_flutter_project/main.dart';
 import 'package:careerhub_flutter_project/models/job.dart';
 import 'package:careerhub_flutter_project/providers/jobs_notifier.dart';
+import 'package:careerhub_flutter_project/core/app_providers.dart';
 
 /// Test double for JobsNotifier. Extends the SAME generated base class
 /// the real notifier extends, so Riverpod treats it as a drop-in
@@ -62,10 +64,21 @@ void main() {
   testWidgets(
     'CareerHub shows loading, then job cards, nav bar, and reacts to filters',
     (WidgetTester tester) async {
+      // NEW: filterNotifierProvider (watched by HomeScreen) depends on
+      // sharedPreferencesProvider. In production this is overridden in
+      // main.dart with a real SharedPreferences instance obtained during
+      // async startup. This test never runs main(), so without this
+      // override sharedPreferencesProvider still points at its
+      // UnimplementedError placeholder, and HomeScreen throws the instant
+      // it tries to read the current filter.
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             jobsProvider.overrideWith(() => _FakeJobsNotifier()),
+            sharedPreferencesProvider.overrideWithValue(prefs),
           ],
           child: const CareerHubApp(),
         ),

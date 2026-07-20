@@ -33,7 +33,7 @@ final class JobsNotifierProvider
   JobsNotifier create() => JobsNotifier();
 }
 
-String _$jobsNotifierHash() => r'8f07cee8ec50b9489acd33a9f2174e06c8ce2fe6';
+String _$jobsNotifierHash() => r'9a6d52d784b6b0cf50ab807db9227c4e70c046e9';
 
 abstract class _$JobsNotifier extends $AsyncNotifier<List<Job>> {
   FutureOr<List<Job>> build();

@@ -88,4 +88,4 @@ final class JobsRepositoryProvider
   }
 }
 
-String _$jobsRepositoryHash() => r'd9d29c987b94b162dac2f1a6d95b3361d95773dd';
+String _$jobsRepositoryHash() => r'53a30269878834dbacdf4794e5b2d10a7f4d83f4';
