@@ -1,9 +1,13 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:isar_community/isar.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+
 import 'job_dto.dart';
+import 'job_cache.dart';
 import 'api_result.dart';
 import '../models/job.dart';
+import '../core/app_providers.dart';
 
 part 'jobs_repository.g.dart';
 
@@ -32,31 +36,44 @@ Dio dio(Ref ref) {
 @riverpod
 JobsRepository jobsRepository(Ref ref) {
   final dio = ref.watch(dioProvider);
-  return JobsRepository(dio);
+  final isar = ref.watch(isarProvider); // <-- new: repository now needs Isar
+  return JobsRepository(dio, isar: isar);
 }
 
 class JobsRepository {
   final Dio _dio;
+  final Isar _isar;
 
-  JobsRepository(this._dio);
+  // Isar is now a required named constructor parameter.
+  const JobsRepository(this._dio, {required Isar isar}) : _isar = isar;
 
-  //app that actually goes and fetches jobs from the internet
-
-  // If it works → hands back a Green light (Success) with the job list.
-  // If it fails → hands back a Red light (Failure) with a friendly message like 
-  // "Could not connect to the server. Is the API running?" 
-  
   Future<ApiResult<List<Job>>> getJobs() async {
     try {
       final response = await _dio.get('/api/v1/jobs');
       final data = response.data as Map<String, dynamic>;
       final (jobs: jobs, totalCount: _) = _parseJobsResponse(data);
+
+      // Cache-refresh step: wipe stale rows, write the fresh list.
+      // This happens on every successful network response, so the
+      // cache always reflects the most recent thing we actually saw.
+      await _isar.writeTxn(() async {
+        await _isar.jobCaches.clear();
+        await _isar.jobCaches.putAll(jobs.map(_jobToCache).toList());
+      });
+
       return Success(jobs);
     } on DioException catch (e) {
       return Failure(_dioErrorMessage(e), statusCode: e.response?.statusCode);
     } catch (e) {
       return Failure('An unexpected error occurred while loading jobs.');
     }
+  }
+
+  /// Reads every cached row from Isar and reconstructs Job objects.
+  /// No network call is made here — this is the offline path.
+  Future<List<Job>> getCachedJobs() async {
+    final cachedRows = await _isar.jobCaches.where().findAll();
+    return cachedRows.map(_cacheToJob).toList();
   }
 
   ({List<Job> jobs, int totalCount}) _parseJobsResponse(
@@ -83,4 +100,33 @@ class JobsRepository {
     DioExceptionType.cancel => 'The request was cancelled.',
     _ => 'Something went wrong while loading jobs.',
   };
+
+  // Private conversion: Job -> JobCache (for writing to Isar).
+  JobCache _jobToCache(Job job) {
+    return JobCache()
+      ..jobId = job.id
+      ..title = job.title
+      ..company = job.company
+      ..location = job.location
+      ..employmentType = job.employmentType
+      ..isOpen = job.isOpen
+      ..description = job.description
+      ..salary = job.salary
+      ..closingDate = job.closingDate;
+  }
+
+  // Private conversion: JobCache -> Job (for reading from Isar).
+  Job _cacheToJob(JobCache cache) {
+    return Job(
+      id: cache.jobId,
+      title: cache.title,
+      company: cache.company,
+      location: cache.location,
+      employmentType: cache.employmentType,
+      isOpen: cache.isOpen,
+      description: cache.description,
+      salary: cache.salary,
+      closingDate: cache.closingDate,
+    );
+  }
 }
